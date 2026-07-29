@@ -90,6 +90,10 @@ git push origin main --tags
 5. Дождаться CI → скачать `raidkon-unified-1.0.1.so` и/или `raidkon-unified.alpine.1.0.1.so` из GitHub Release (в зависимости от целевого образа).
 6. В monorepo `module-data-bridge` обновить указатель submodule на новый коммит/тег и закоммитить bump.
 
+### 1.0.2
+
+- **Fix:** `proc_open([], …)` — пустой `$descriptorSpec` снова наследует stdio (как в PHP), вместо перехвата unified-слоем с лишним stdout pipe. Затронуты Composer XdebugHandler и аналогичные вызовы.
+
 ---
 
 ## CI (GitHub Actions)

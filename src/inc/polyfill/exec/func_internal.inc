@@ -38,6 +38,10 @@ function parseProcOpenCommand(mixed $command): ?ExecuteSpec
 /** @param array<int, array<int, mixed>> $descriptorSpec */
 function descriptorSpecIsPipeOnly(array $descriptorSpec): bool
 {
+	if ($descriptorSpec === []) {
+		return false;
+	}
+
 	foreach ($descriptorSpec as $spec) {
 		if (!\is_array($spec) || ($spec[0] ?? null) !== 'pipe') {
 			return false;

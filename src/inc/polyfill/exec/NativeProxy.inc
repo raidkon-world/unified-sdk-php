@@ -157,10 +157,6 @@ final class NativeProxy implements ExecuteProcessInterface, NativeBackedProcInte
 				: new ProcessPipeDescriptor('w');
 		}
 
-		if ($descriptors === []) {
-			$descriptors[1] = new ProcessPipeDescriptor('w');
-		}
-
 		return $descriptors;
 	}
 
