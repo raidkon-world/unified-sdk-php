@@ -1,0 +1,37 @@
+{
+    "name": "raidkon/unified-php-stubs",
+    "description": "IDE stubs for raidkon-unified PHP extension (raidkon\\unified namespace)",
+    "type": "library",
+    "version": "1.0.0",
+    "license": "proprietary",
+    "keywords": [
+        "raidkon",
+        "unified",
+        "php-extension",
+        "stubs",
+        "ide"
+    ],
+    "autoload": {
+        "psr-4": {
+            "raidkon\\unified\\": "stubs/"
+        }
+    },
+    "archive": {
+        "exclude": [
+            "/.build",
+            "/build",
+            "/autotools",
+            "/src/c",
+            "/tests",
+            "/tools",
+            "/scripts",
+            "/.github",
+            "*.so"
+        ]
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.0-dev"
+        }
+    }
+}

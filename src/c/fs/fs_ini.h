@@ -6,6 +6,8 @@
 struct _zend_raidkon_unified_globals;
 
 void raidkon_unified_fs_php_ini_ginit(struct _zend_raidkon_unified_globals *globals);
+void raidkon_unified_fs_php_ini(int module_number, int module_type);
+void raidkon_unified_fs_php_ini_mshutdown(int module_number, int module_type);
 void raidkon_unified_fs_php_ini_minfo(void);
 
 bool raidkon_unified_ini_auto_bootstrap_enabled(void);

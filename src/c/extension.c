@@ -14,6 +14,7 @@
 #include "bootstrap.h"
 #include "fs/fs.h"
 #include "exec/exec.h"
+#include "exec/exec_ini.h"
 #include "stream/stream.h"
 #include "service_bridge/service_bridge.h"
 #include "service_bridge/socket_bridge_ini.h"

@@ -5,6 +5,7 @@
 #include "php.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_execute.h"
+#include "Zend/zend_interfaces.h"
 #include "async.h"
 #include "../service_bridge/internal.h"
 #include "../service_bridge/wire/st_client.h"

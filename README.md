@@ -6,6 +6,7 @@
 - **PHP:** 8.4, ABI `no-debug-non-zts-20240924`
 - **Структура:** [`STRUCTURE.md`](STRUCTURE.md)
 - **Документация API:** [`docs/README.md`](docs/README.md)
+- **Миграция в unified-php:** [`docs/migration.md`](docs/migration.md)
 
 ## Сборка
 

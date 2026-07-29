@@ -321,6 +321,11 @@ PHP_FUNCTION(raidkon_unified_file_glob)
 	raidkon_unified_fs_invoke_from_execute(INTERNAL_FUNCTION_PARAM_PASSTHRU, "glob");
 }
 
+PHP_FUNCTION(raidkon_unified_file_realpath)
+{
+	raidkon_unified_fs_invoke_from_execute(INTERNAL_FUNCTION_PARAM_PASSTHRU, "realpath");
+}
+
 PHP_FUNCTION(raidkon_unified_file_chdir)
 {
 	raidkon_unified_fs_invoke_from_execute(INTERNAL_FUNCTION_PARAM_PASSTHRU, "chdir");

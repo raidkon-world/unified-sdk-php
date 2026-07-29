@@ -7,6 +7,7 @@
 #endif
 
 #include "php.h"
+#include "Zend/zend_interfaces.h"
 #include "internal.h"
 #include "api.h"
 #include "native.h"
@@ -435,6 +436,7 @@ PHP_FUNCTION(raidkon_unified_fs_handler_resolve)
 		sizeof("getpath") - 1,
 		&path_zv,
 		0,
+		NULL,
 		NULL
 	);
 	if (Z_TYPE(path_zv) != IS_STRING) {

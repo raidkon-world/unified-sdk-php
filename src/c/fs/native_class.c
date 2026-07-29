@@ -410,7 +410,7 @@ PHP_METHOD(raidkon_native_pathinfo, getSize)
 	RETURN_LONG(zval_get_long(&ret));
 }
 
-static zend_class_entry *raidkon_fs_native_path_type_case(const char *case_name)
+static zend_object *raidkon_fs_native_path_type_case(const char *case_name)
 {
 	zend_class_entry *path_type_ce = raidkon_fs_native_lookup_class("raidkon\\unified\\fs\\interfaces\\PathType");
 
@@ -418,13 +418,13 @@ static zend_class_entry *raidkon_fs_native_path_type_case(const char *case_name)
 		return NULL;
 	}
 
-	return zend_get_enum_case_by_name(path_type_ce, case_name, strlen(case_name));
+	return zend_enum_get_case_cstr(path_type_ce, case_name);
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getType)
 {
 	zval statinfo, path_type;
-	zend_class_entry *case_ce;
+	zend_object *case_obj;
 
 	if (zend_call_method_with_0_params(Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "getStat", &statinfo) == SUCCESS
 		&& Z_TYPE(statinfo) == IS_OBJECT) {
@@ -442,9 +442,9 @@ PHP_METHOD(raidkon_native_pathinfo, getType)
 
 	if (zend_call_method_with_0_params(Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "isLink", return_value) == SUCCESS
 		&& zend_is_true(return_value)) {
-		case_ce = raidkon_fs_native_path_type_case("Link");
-		if (case_ce) {
-			object_init_ex(return_value, case_ce);
+		case_obj = raidkon_fs_native_path_type_case("Link");
+		if (case_obj) {
+			RETURN_OBJ_COPY(case_obj);
 			return;
 		}
 		RETURN_NULL();
@@ -452,9 +452,9 @@ PHP_METHOD(raidkon_native_pathinfo, getType)
 
 	if (zend_call_method_with_0_params(Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "isDir", return_value) == SUCCESS
 		&& zend_is_true(return_value)) {
-		case_ce = raidkon_fs_native_path_type_case("Dir");
-		if (case_ce) {
-			object_init_ex(return_value, case_ce);
+		case_obj = raidkon_fs_native_path_type_case("Dir");
+		if (case_obj) {
+			RETURN_OBJ_COPY(case_obj);
 			return;
 		}
 		RETURN_NULL();
@@ -462,9 +462,9 @@ PHP_METHOD(raidkon_native_pathinfo, getType)
 
 	if (zend_call_method_with_0_params(Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "isFile", return_value) == SUCCESS
 		&& zend_is_true(return_value)) {
-		case_ce = raidkon_fs_native_path_type_case("File");
-		if (case_ce) {
-			object_init_ex(return_value, case_ce);
+		case_obj = raidkon_fs_native_path_type_case("File");
+		if (case_obj) {
+			RETURN_OBJ_COPY(case_obj);
 			return;
 		}
 		RETURN_NULL();
@@ -1309,7 +1309,7 @@ PHP_METHOD(raidkon_native_fs, setChown)
 
 	ZVAL_STR(&stream, path);
 	ZVAL_COPY(&args[0], &stream);
-	ZVAL_COPY(&args[1], &user);
+	ZVAL_COPY(&args[1], user);
 	if (!raidkon_fs_native_orig_call_n("chown", args, 2, return_value) || !zend_is_true(return_value)) {
 		zval_ptr_dtor(&args[0]);
 		zval_ptr_dtor(&args[1]);
@@ -1334,7 +1334,7 @@ PHP_METHOD(raidkon_native_fs, setChgrp)
 
 	ZVAL_STR(&stream, path);
 	ZVAL_COPY(&args[0], &stream);
-	ZVAL_COPY(&args[1], &group);
+	ZVAL_COPY(&args[1], group);
 	if (!raidkon_fs_native_orig_call_n("chgrp", args, 2, return_value) || !zend_is_true(return_value)) {
 		zval_ptr_dtor(&args[0]);
 		zval_ptr_dtor(&args[1]);
@@ -1712,12 +1712,15 @@ PHP_METHOD(raidkon_native_fs, initRegistryFiles)
 	ZVAL_COPY(&params[1], registry_zv);
 
 	apply_method = zend_string_init("apply", sizeof("apply") - 1, 0);
-	if (zend_call_known_static_method(init_ce, apply_method, &ret, 2, params) == FAILURE) {
+	zend_function *apply_fn = (zend_function *) zend_hash_find_ptr(&init_ce->function_table, apply_method);
+	if (!apply_fn) {
 		zend_string_release(apply_method);
 		zval_ptr_dtor(&params[0]);
 		zval_ptr_dtor(&params[1]);
+		zend_throw_error(NULL, "raidkon\\unified\\fs\\RegistryFilesInit::apply is not available");
 		RETURN_THROWS();
 	}
+	zend_call_known_function(apply_fn, NULL, init_ce, &ret, 2, params, NULL);
 	zend_string_release(apply_method);
 	zval_ptr_dtor(&ret);
 	zval_ptr_dtor(&params[0]);

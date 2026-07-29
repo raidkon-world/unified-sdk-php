@@ -42,3 +42,4 @@ conftest.*
 
 /.idea/
 /.vscode/
+/vendor/

@@ -21,9 +21,10 @@ jobs:
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "artifact=raidkon-unified-${VERSION}.so" >> "$GITHUB_OUTPUT"
+          echo "debian_artifact=raidkon-unified-${VERSION}.so" >> "$GITHUB_OUTPUT"
+          echo "alpine_artifact=raidkon-unified.alpine.${VERSION}.so" >> "$GITHUB_OUTPUT"
 
-      - name: Build extension (PHP 8.4)
+      - name: Build extension (Debian/bookworm, PHP 8.4)
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/work" \
@@ -40,15 +41,33 @@ jobs:
               }
             '
 
-      - name: Upload build artifact
+      - name: Build extension (Alpine, PHP 8.4)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            php:8.4-cli-alpine \
+            sh -eux -c '
+              apk add --no-cache $PHPIZE_DEPS bash
+              ./scripts/build.sh
+              VERSION="$(tr -d "[:space:]" < VERSION)"
+              cp -f .build/dist/raidkon_unified.so "raidkon-unified.alpine.${VERSION}.so"
+              php -d "extension=$(pwd)/raidkon-unified.alpine.${VERSION}.so" -r "echo raidkon\\unified\\version();"
+            '
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.version.outputs.artifact }}
-          path: ${{ steps.version.outputs.artifact }}
+          name: raidkon-unified-${{ steps.version.outputs.version }}
+          path: |
+            ${{ steps.version.outputs.debian_artifact }}
+            ${{ steps.version.outputs.alpine_artifact }}
 
       - name: Create GitHub Release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.version.outputs.artifact }}
+          files: |
+            ${{ steps.version.outputs.debian_artifact }}
+            ${{ steps.version.outputs.alpine_artifact }}
           generate_release_notes: true

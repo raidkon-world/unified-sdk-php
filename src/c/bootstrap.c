@@ -17,6 +17,7 @@
 #include "bootstrap.h"
 #include "bootstrap_internal.h"
 #include "fs/bootstrap.h"
+#include "fs/fs_ini.h"
 #include "exec/bootstrap.h"
 #include "async/bootstrap.h"
 #include "http/bootstrap.h"

@@ -8,6 +8,7 @@
 
 | Документ | Описание |
 |----------|----------|
+| [migration.md](migration.md) | **Репозиторий unified-php 1.0.0** — вынос из monorepo, submodule, CI, версионирование, HTTP fetch, интеграция |
 | [polyfill.md](polyfill.md) | Временные polyfill-слои (`async`, `fs`, `stream`, `exec`, SPL) — до полного соответствия C/native контракту |
 | [migrate.md](migrate.md) | План выравнивания PHP ↔ global docs (fs, ufsr, socket-bridge, async, stream, exec) |
 | [drop.md](drop.md) | Статус соответствия (legacy снят) |
