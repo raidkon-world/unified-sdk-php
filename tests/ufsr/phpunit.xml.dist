@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="bootstrap.php" colors="true">
+    <testsuites>
+        <testsuite name="ufsr">
+            <file>FormatUnitTest.php</file>
+            <file>JournalIntegrationTest.php</file>
+            <file>UfsrFsTest.php</file>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory suffix=".inc">../../src/inc/fs/provider/ufsr</directory>
+        </include>
+    </source>
+</phpunit>

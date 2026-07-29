@@ -1,0 +1,9 @@
+Warning: PHP Request Startup: Failed to open stream: No such file or directory in Unknown on line 0
+raidkon\unified\socketBridge\Client:ok
+raidkon\unified\socketBridge\ClientOption:ok
+raidkon\unified\socketBridge\Server:ok
+raidkon\unified\socketBridge\ServerOption:ok
+raidkon\unified\socketBridge\Promise:ok
+raidkon\unified\socketBridge\CallPromise:ok
+raidkon\unified\socketBridge\EventNewMessage:ok
+raidkon\unified\socketBridge\EventNewCall:ok

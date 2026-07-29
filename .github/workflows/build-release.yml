@@ -1,0 +1,54 @@
+name: Build release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "artifact=raidkon-unified-${VERSION}.so" >> "$GITHUB_OUTPUT"
+
+      - name: Build extension (PHP 8.4)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            php:8.4-cli-bookworm \
+            bash -euxo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends autoconf build-essential pkg-config
+              ./scripts/build.sh
+              VERSION="$(tr -d "[:space:]" < VERSION)"
+              cp -f .build/dist/raidkon_unified.so "raidkon-unified-${VERSION}.so"
+              php -m | grep -q raidkon_unified || {
+                php -d "extension=$(pwd)/raidkon-unified-${VERSION}.so" -r "echo raidkon\\unified\\version();"
+              }
+            '
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.artifact }}
+          path: ${{ steps.version.outputs.artifact }}
+
+      - name: Create GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.version.outputs.artifact }}
+          generate_release_notes: true
