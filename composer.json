@@ -2,7 +2,6 @@
     "name": "raidkon/unified-php-stubs",
     "description": "IDE stubs for raidkon-unified PHP extension (raidkon\\unified namespace)",
     "type": "library",
-    "version": "1.0.0",
     "license": "proprietary",
     "keywords": [
         "raidkon",
