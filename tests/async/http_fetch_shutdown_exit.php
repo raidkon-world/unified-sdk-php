@@ -16,7 +16,6 @@ $modules = [
 	'polyfill/async/async.inc',
 	'async/sleep.inc',
 	'async/timeout.inc',
-	'async/functions.inc',
 	'http/AbortSignal.php',
 	'http/InitOptions.php',
 	'http/Request.php',
@@ -29,7 +28,7 @@ foreach ($modules as $module) {
 	require $inc . $module;
 }
 
-use function raidkon\unified\async\await;
+use function raidkon\unified\polyfill\async\await;
 use function raidkon\unified\http\fetch;
 
 $response = await(fetch('https://www.example.com/'));

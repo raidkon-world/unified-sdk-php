@@ -15,7 +15,6 @@ $modules = [
 	'polyfill/async/await.inc',
 	'async/sleep.inc',
 	'async/timeout.inc',
-	'async/functions.inc',
 	'http/AbortSignal.php',
 	'http/InitOptions.php',
 	'http/Request.php',

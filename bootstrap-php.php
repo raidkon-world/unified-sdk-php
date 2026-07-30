@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Подключается через composer autoload files.
  */
 (function (): void {
-	if (\function_exists('raidkon\unified\async\await')) {
+	if (\function_exists('raidkon\unified\polyfill\async\await')) {
 		return;
 	}
 
@@ -29,7 +29,6 @@ declare(strict_types=1);
 		'polyfill/async/async.inc',
 		'async/sleep.inc',
 		'async/timeout.inc',
-		'async/functions.inc',
 	]);
 
 	if (!\function_exists('raidkon\unified\http\fetch')) {
@@ -61,7 +60,7 @@ function raidkon_unified_bootstrap_resolve_inc_prefix(): ?string
 	$candidates[] = __DIR__ . '/src/inc/';
 
 	foreach ($candidates as $prefix) {
-		if (is_file($prefix . 'async/functions.inc') || is_file($prefix . 'polyfill/async/await.inc')) {
+		if (is_file($prefix . 'polyfill/async/await.inc')) {
 			return $prefix;
 		}
 	}

@@ -94,6 +94,10 @@ git push origin main --tags
 
 - **Fix:** `proc_open([], …)` — пустой `$descriptorSpec` снова наследует stdio (как в PHP), вместо перехвата unified-слоем с лишним stdout pipe. Затронуты Composer XdebugHandler и аналогичные вызовы.
 
+### 1.0.5
+
+- **Breaking:** удалён shim `raidkon\unified\async\await` и связанные `all` / `allSettled` / `any` / `race` из `async/functions.inc`. Канонический API — `raidkon\unified\polyfill\async\await` и статические методы `Promise::all()` / `allSettled()` / `any()` / `race()`.
+
 ---
 
 ## CI (GitHub Actions)

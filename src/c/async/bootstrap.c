@@ -31,7 +31,6 @@ bool raidkon_unified_async_bootstrap_spl(
 		"polyfill/async/async.inc",
 		"async/sleep.inc",
 		"async/timeout.inc",
-		"async/functions.inc",
 		NULL,
 	};
 

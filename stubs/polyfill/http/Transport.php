@@ -20,6 +20,9 @@ final class Transport
 {
 	private static bool $pollerRegistered = false;
 
+	/** @var (\Closure(): void)|null */
+	private static ?\Closure $poller = null;
+
 	/** @var \CurlMultiHandle|null */
 	private static mixed $curlMulti = null;
 
@@ -57,6 +60,9 @@ final class Transport
 	 {}
 
 	private static function registerPoller(): void
+	 {}
+
+	private static function maybeUnregisterPoller(): void
 	 {}
 }
 

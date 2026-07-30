@@ -184,10 +184,10 @@ Polyfill-функции `raidkon\unified\polyfill\exec\*` делегируют �
 | Область | Polyfill сейчас | Контракт закрыт? | Следующий шаг |
 |---------|-----------------|------------------|---------------|
 | FS builtins + SPL | ✅ | ⚠️ частично | OOP-имена `Entity` / `EntityInfo`; затем сократить dispatch через polyfill |
-| async Fiber polyfill | ✅ | ⚠️ частично | функции `async\{all,…}`; убрать C-классы `async\Promise` из публичного API |
+| async Fiber polyfill | ✅ | ⚠️ частично | убрать C-классы `async\Promise` из публичного API |
 | stream adapters | ✅ | ✅ | держать до parity C `stream_ops.c` с [`stream/`](../../../docs/stream/README.md) |
 | exec builtins polyfill | ✅ | ✅ | держать до полного C override parity |
-| `async\all/allSettled/any/race` как **функции** namespace | stub в `async/functions.inc` | ❌ | реализовать в inc или C; убрать public static на C `Promise` |
+| `Promise::all/allSettled/any/race` | `polyfill\async\Promise` | ✅ | использовать с `polyfill\async\await` |
 | Единый `PromiseInterface` (polyfill + wire) | два класса | ❌ | выровнять ожидание с [`promise.md`](../../../docs/async/promise.md) |
 
 ---

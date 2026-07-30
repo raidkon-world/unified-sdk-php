@@ -15,7 +15,6 @@ $modules = [
 	'polyfill/async/await.inc',
 	'async/sleep.inc',
 	'async/timeout.inc',
-	'async/functions.inc',
 ];
 
 foreach ($modules as $module) {
