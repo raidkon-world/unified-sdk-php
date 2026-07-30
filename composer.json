@@ -13,7 +13,10 @@
     "autoload": {
         "psr-4": {
             "raidkon\\unified\\": "stubs/"
-        }
+        },
+        "files": [
+            "bootstrap-php.php"
+        ]
     },
     "archive": {
         "exclude": [
