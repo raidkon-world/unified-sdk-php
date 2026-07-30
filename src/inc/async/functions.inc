@@ -6,6 +6,18 @@ namespace raidkon\unified\async;
 use raidkon\unified\async\interfaces\PromiseInterface;
 use raidkon\unified\polyfill\async\Promise as PolyfillPromise;
 
+if (!\function_exists(__NAMESPACE__ . '\\await')) {
+	/**
+	 * @template T
+	 * @param PromiseInterface<T> $promise
+	 * @return T
+	 */
+	function await(PromiseInterface $promise): mixed
+	{
+		return \raidkon\unified\polyfill\async\await($promise);
+	}
+}
+
 if (!\function_exists(__NAMESPACE__ . '\\all')) {
 	/**
 	 * @template T

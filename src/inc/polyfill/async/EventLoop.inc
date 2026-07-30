@@ -41,6 +41,14 @@ final class EventLoop
 		self::$pollers[] = $poller;
 	}
 
+	public static function unregisterPoller(callable $poller): void
+	{
+		self::$pollers = \array_values(\array_filter(
+			self::$pollers,
+			static fn(callable $registered): bool => $registered !== $poller,
+		));
+	}
+
 	public static function hasWork(): bool
 	{
 		return self::$ready !== [] || self::$timers !== [] || self::$pollers !== [];

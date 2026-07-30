@@ -27,7 +27,10 @@ final class EventLoop
 	 {}
 
 	public static function registerPoller(callable $poller): void
-	 {}
+	{}
+
+	public static function unregisterPoller(callable $poller): void
+	{}
 
 	public static function hasWork(): bool
 	 {}

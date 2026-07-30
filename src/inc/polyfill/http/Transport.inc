@@ -20,6 +20,9 @@ final class Transport
 {
 	private static bool $pollerRegistered = false;
 
+	/** @var (\Closure(): void)|null */
+	private static ?\Closure $poller = null;
+
 	/** @var \CurlMultiHandle|null */
 	private static mixed $curlMulti = null;
 
@@ -149,6 +152,7 @@ final class Transport
 		\curl_close($easy);
 		unset(self::$curlPending[$id]);
 		($pending['reject'])(new \RuntimeException('fetch aborted'));
+		self::maybeUnregisterPoller();
 	}
 
 	public static function poll(): void
@@ -160,6 +164,8 @@ final class Transport
 		if (self::$streamPending !== []) {
 			self::pollStreams();
 		}
+
+		self::maybeUnregisterPoller();
 	}
 
 	private static function pollCurl(): void
@@ -267,9 +273,28 @@ final class Transport
 		}
 
 		self::$pollerRegistered = true;
-		EventLoop::registerPoller(static function (): void {
+		self::$poller = static function (): void {
 			self::poll();
-		});
+		};
+		EventLoop::registerPoller(self::$poller);
+	}
+
+	private static function maybeUnregisterPoller(): void
+	{
+		if (!self::$pollerRegistered) {
+			return;
+		}
+
+		if (self::$curlPending !== [] || self::$streamPending !== []) {
+			return;
+		}
+
+		if (self::$poller !== null) {
+			EventLoop::unregisterPoller(self::$poller);
+		}
+
+		self::$pollerRegistered = false;
+		self::$poller = null;
 	}
 }
 
