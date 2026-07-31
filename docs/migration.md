@@ -112,7 +112,7 @@ git push origin main --tags
 
 ### 1.0.9
 
-- **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `src/inc/polyfill/stream/*.inc` (прямой `require` из `extension_dir` после RINIT `/tmp/raidkon_unified_boot_*.php`), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`.
+- **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `src/inc/polyfill/stream/*.inc` (прямой `require` из `extension_dir` после RINIT `/tmp/raidkon_unified_boot_*.php`), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`. Общий helper `src/inc/bootstrap_safe.inc` для userland `bootstrap.inc` (stream, ufsr, phar).
 
 ---
 

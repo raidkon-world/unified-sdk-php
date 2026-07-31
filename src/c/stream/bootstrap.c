@@ -88,7 +88,7 @@ bool raidkon_unified_stream_bootstrap_spl_handlers(
 		{"polyfill/stream/Native.inc", "raidkon\\unified\\polyfill\\stream\\native", 0},
 		{"polyfill/stream/func_internal.inc", "raidkon\\unified\\polyfill\\stream\\isselectinterrupted", 1},
 		{"polyfill/stream/func.inc", "raidkon\\unified\\polyfill\\stream\\stream_select", 1},
-		{"polyfill/stream/bootstrap.inc", NULL, 0},
+		{"polyfill/stream/bootstrap.inc", "raidkon\\unified\\polyfill\\stream\\registerstreamwrapper", 1},
 		{NULL, NULL, 0},
 	};
 
