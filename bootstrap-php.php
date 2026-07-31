@@ -2,34 +2,28 @@
 declare(strict_types=1);
 
 /**
- * PHP bootstrap для raidkon\unified API, когда ext не загрузил inc (или загружен частично).
- * Подключается через composer autoload files.
+ * PHP bootstrap для raidkon\unified API.
+ * Регистрирует polyfill из src/inc/ до того, как composer сможет подхватить IDE-stubs.
+ * Подключается через composer autoload files (до PSR-4).
  */
 (function (): void {
-	if (\function_exists('raidkon\unified\polyfill\async\await')) {
+	if (raidkon_unified_runtime_ready()) {
 		return;
 	}
 
-	// ext RINIT компилирует inc через /tmp/raidkon_unified_boot_*.php; require того же
-	// файла из extension_dir даёт «Cannot redeclare class».
-	if (\extension_loaded('raidkon_unified')) {
-		return;
-	}
-
-	if (\class_exists('raidkon\unified\async\exceptions\AsyncException', false)) {
-		return;
-	}
-
-	if (
-		\enum_exists('raidkon\unified\stream\enums\LockOperation', false)
-		|| \enum_exists('raidkon\unified\polyfill\stream\enums\StreamType', false)
-	) {
-		return;
+	if (raidkon_unified_is_stub_promise()) {
+		throw new \RuntimeException(
+			'raidkon\\unified: активен IDE-stub Promise (stubs/). '
+			. 'Уберите PSR-4 autoload stubs из composer.json пакета unified-php-stubs.',
+		);
 	}
 
 	$prefix = raidkon_unified_bootstrap_resolve_inc_prefix();
 	if ($prefix === null) {
-		return;
+		throw new \RuntimeException(
+			'raidkon\\unified polyfill не найден: установите ext-raidkon_unified '
+			. 'или задайте RAIDKON_UNIFIED_INC с каталогом, содержащим polyfill/async/await.inc',
+		);
 	}
 
 	raidkon_unified_bootstrap_load_modules($prefix, [
@@ -58,7 +52,36 @@ declare(strict_types=1);
 			'http/fetch.inc',
 		]);
 	}
+
+	if (!raidkon_unified_runtime_ready()) {
+		throw new \RuntimeException('raidkon\\unified polyfill: bootstrap завершился, но Promise/await недоступны');
+	}
 })();
+
+function raidkon_unified_runtime_ready(): bool
+{
+	if (!\function_exists('raidkon\unified\polyfill\async\await')) {
+		return false;
+	}
+
+	if (!\class_exists(\raidkon\unified\polyfill\async\Promise::class, false)) {
+		return false;
+	}
+
+	return !raidkon_unified_is_stub_promise();
+}
+
+function raidkon_unified_is_stub_promise(): bool
+{
+	if (!\class_exists(\raidkon\unified\polyfill\async\Promise::class, false)) {
+		return false;
+	}
+
+	$file = (new \ReflectionMethod(\raidkon\unified\polyfill\async\Promise::class, 'deferred'))
+		->getFileName();
+
+	return str_contains($file, '/stubs/') || str_contains($file, '\\stubs\\');
+}
 
 function raidkon_unified_bootstrap_resolve_inc_prefix(): ?string
 {
@@ -69,12 +92,12 @@ function raidkon_unified_bootstrap_resolve_inc_prefix(): ?string
 		$candidates[] = rtrim($envInc, '/\\') . '/';
 	}
 
+	$candidates[] = __DIR__ . '/src/inc/';
+
 	$extDir = ini_get('extension_dir');
 	if (is_string($extDir) && $extDir !== '' && !\extension_loaded('raidkon_unified')) {
 		$candidates[] = rtrim($extDir, '/\\') . '/';
 	}
-
-	$candidates[] = __DIR__ . '/src/inc/';
 
 	foreach ($candidates as $prefix) {
 		if (is_file($prefix . 'polyfill/async/await.inc')) {

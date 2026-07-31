@@ -118,6 +118,11 @@ git push origin main --tags
 
 - **Fix:** `polyfill/stream/bootstrap.inc` — `function_exists` guard для `registerStreamWrapper()` (Sentry #703 double-load через comprehensive bootstrap repro).
 
+### 1.0.11
+
+- **Fix:** `bootstrap-php.php` — fail-fast при активном IDE-stub Promise; polyfill из `src/inc/` до autoload stubs (Sentry #728 `Promise::deferred()` TypeError).
+- **Fix:** `composer.json` — убран PSR-4 autoload `stubs/`; stubs только для IDE, runtime через `bootstrap-php.php`. Документация: [`stubs-bootstrap.md`](stubs-bootstrap.md).
+
 ---
 
 ## CI (GitHub Actions)
