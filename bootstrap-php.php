@@ -20,6 +20,10 @@ declare(strict_types=1);
 		return;
 	}
 
+	if (\enum_exists('raidkon\unified\stream\enums\LockOperation', false)) {
+		return;
+	}
+
 	$prefix = raidkon_unified_bootstrap_resolve_inc_prefix();
 	if ($prefix === null) {
 		return;

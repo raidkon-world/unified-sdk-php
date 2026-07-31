@@ -24,9 +24,15 @@ $loadPolyfill = static function (string $relative) use ($polyfillDir, $polyfillF
 	require_once $path;
 };
 
-$loadPolyfill('enums/StreamType.inc');
-$load('enums/LockOperation.inc');
-$load('enums/CryptoMethod.inc');
+if (!\enum_exists('raidkon\unified\polyfill\stream\enums\StreamType', false)) {
+	$loadPolyfill('enums/StreamType.inc');
+}
+if (!\enum_exists('raidkon\unified\stream\enums\LockOperation', false)) {
+	$load('enums/LockOperation.inc');
+}
+if (!\enum_exists('raidkon\unified\stream\enums\CryptoMethod', false)) {
+	$load('enums/CryptoMethod.inc');
+}
 foreach ([
 	'interfaces/StreamInterface.inc',
 	'interfaces/CryptoMetaInterface.inc',

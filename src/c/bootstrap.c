@@ -12,6 +12,7 @@
 #include "main/php_streams.h"
 #include <dlfcn.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "extension.h"
 #include "bootstrap.h"
@@ -77,9 +78,15 @@ bool raidkon_unified_bootstrap_compile_module(const char *inc_path, int boot_ind
 	zend_file_handle file_handle;
 	zend_op_array *op_array;
 	zend_execute_data *orig_execute_data = EG(current_execute_data);
-	char boot_path[64];
+	char boot_path[80];
 
-	snprintf(boot_path, sizeof(boot_path), "/tmp/raidkon_unified_boot_%d.php", boot_index);
+	snprintf(
+		boot_path,
+		sizeof(boot_path),
+		"/tmp/raidkon_unified_boot_%d_%d.php",
+		(int) getpid(),
+		boot_index
+	);
 
 	code = raidkon_unified_bootstrap_read_file(inc_path);
 	if (!code) {
@@ -173,6 +180,15 @@ void raidkon_unified_bootstrap_spl_classes(void)
 
 	if (zend_hash_str_exists(
 		EG(class_table),
+		"raidkon\\unified\\stream\\enums\\lockoperation",
+		sizeof("raidkon\\unified\\stream\\enums\\lockoperation") - 1
+	)) {
+		raidkon_unified_spl_bootstrapped = 1;
+		return;
+	}
+
+	if (zend_hash_str_exists(
+		EG(class_table),
 		"raidkon\\unified\\exec\\executeregistry",
 		sizeof("raidkon\\unified\\exec\\executeregistry") - 1
 	)) {
@@ -231,6 +247,7 @@ void raidkon_unified_bootstrap_spl_classes(void)
 		/* Частичная загрузка с этого prefix — не пробуем следующий (redeclare классов). */
 		if (any_loaded) {
 			raidkon_unified_spl_bootstrapping = 0;
+			raidkon_unified_spl_bootstrapped = 1;
 			return;
 		}
 	}

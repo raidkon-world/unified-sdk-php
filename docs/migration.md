@@ -106,6 +106,10 @@ git push origin main --tags
 
 - **Fix:** `bootstrap-php.php` не подключает `src/inc` из `extension_dir`, если загружен `ext-raidkon_unified` (иначе «Cannot redeclare class» после RINIT).
 
+### 1.0.8
+
+- **Fix:** `LockOperation` и другие stream enums — guard в `stream/bootstrap.inc` (`enum_exists`), ранний выход C-bootstrap при уже загруженном `LockOperation`, PID в `/tmp/raidkon_unified_boot_*` (параллельные процессы), не повторять bootstrap после частичной загрузки.
+
 ---
 
 ## CI (GitHub Actions)
