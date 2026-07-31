@@ -179,10 +179,15 @@ void raidkon_unified_bootstrap_spl_classes(void)
 	}
 
 	if (zend_hash_str_exists(
-		EG(class_table),
-		"raidkon\\unified\\stream\\enums\\lockoperation",
-		sizeof("raidkon\\unified\\stream\\enums\\lockoperation") - 1
-	)) {
+			EG(class_table),
+			"raidkon\\unified\\polyfill\\stream\\enums\\streamtype",
+			sizeof("raidkon\\unified\\polyfill\\stream\\enums\\streamtype") - 1
+		)
+		|| zend_hash_str_exists(
+			EG(class_table),
+			"raidkon\\unified\\stream\\enums\\lockoperation",
+			sizeof("raidkon\\unified\\stream\\enums\\lockoperation") - 1
+		)) {
 		raidkon_unified_spl_bootstrapped = 1;
 		return;
 	}
@@ -252,6 +257,22 @@ void raidkon_unified_bootstrap_spl_classes(void)
 		}
 	}
 	raidkon_unified_spl_bootstrapping = 0;
+}
+
+bool raidkon_unified_bootstrap_symbol_exists(const char *lc_name, zend_bool is_function)
+{
+	size_t len;
+
+	if (lc_name == NULL || lc_name[0] == '\0') {
+		return 0;
+	}
+
+	len = strlen(lc_name);
+	if (is_function) {
+		return zend_hash_str_exists(EG(function_table), lc_name, len);
+	}
+
+	return zend_hash_str_exists(EG(class_table), lc_name, len);
 }
 
 void raidkon_unified_aliases_try_ini_bootstrap(void)

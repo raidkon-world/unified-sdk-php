@@ -12,16 +12,31 @@
 #include "../bootstrap_internal.h"
 #include "stream.h"
 
+typedef struct {
+	const char *path;
+	const char *guard_lc;
+	zend_bool is_function;
+} raidkon_unified_stream_bootstrap_module;
+
 static bool raidkon_unified_stream_bootstrap_compile_list(
 	const char *prefix,
 	int *boot_index,
 	char *inc_path,
 	size_t inc_path_size,
-	const char **modules
+	const raidkon_unified_stream_bootstrap_module *modules
 )
 {
-	for (int m = 0; modules[m] != NULL; m++) {
-		snprintf(inc_path, inc_path_size, "%s%s", prefix, modules[m]);
+	for (int m = 0; modules[m].path != NULL; m++) {
+		const raidkon_unified_stream_bootstrap_module *module = &modules[m];
+
+		if (
+			module->guard_lc != NULL
+			&& raidkon_unified_bootstrap_symbol_exists(module->guard_lc, module->is_function)
+		) {
+			continue;
+		}
+
+		snprintf(inc_path, inc_path_size, "%s%s", prefix, module->path);
 		if (!raidkon_unified_bootstrap_compile_module(inc_path, (*boot_index)++)) {
 			return 0;
 		}
@@ -37,18 +52,18 @@ bool raidkon_unified_stream_bootstrap_spl_interfaces(
 	size_t inc_path_size
 )
 {
-	static const char *modules[] = {
-		"polyfill/stream/enums/StreamType.inc",
-		"stream/enums/LockOperation.inc",
-		"stream/enums/CryptoMethod.inc",
-		"polyfill/stream/interfaces/BaseStreamInterface.inc",
-		"polyfill/stream/interfaces/NativeBackedStreamInterface.inc",
-		"stream/interfaces/StreamInterface.inc",
-		"polyfill/stream/interfaces/StreamInterface.inc",
-		"stream/interfaces/CryptoMetaInterface.inc",
-		"stream/interfaces/SocketStreamInterface.inc",
-		"polyfill/stream/interfaces/DirectoryStreamInterface.inc",
-		NULL,
+	static const raidkon_unified_stream_bootstrap_module modules[] = {
+		{"polyfill/stream/enums/StreamType.inc", "raidkon\\unified\\polyfill\\stream\\enums\\streamtype", 0},
+		{"stream/enums/LockOperation.inc", "raidkon\\unified\\stream\\enums\\lockoperation", 0},
+		{"stream/enums/CryptoMethod.inc", "raidkon\\unified\\stream\\enums\\cryptomethod", 0},
+		{"polyfill/stream/interfaces/BaseStreamInterface.inc", "raidkon\\unified\\polyfill\\stream\\interfaces\\basestreaminterface", 0},
+		{"polyfill/stream/interfaces/NativeBackedStreamInterface.inc", "raidkon\\unified\\polyfill\\stream\\interfaces\\nativebackedstreaminterface", 0},
+		{"stream/interfaces/StreamInterface.inc", "raidkon\\unified\\stream\\interfaces\\streaminterface", 0},
+		{"polyfill/stream/interfaces/StreamInterface.inc", "raidkon\\unified\\polyfill\\stream\\interfaces\\streaminterface", 0},
+		{"stream/interfaces/CryptoMetaInterface.inc", "raidkon\\unified\\stream\\interfaces\\cryptometainterface", 0},
+		{"stream/interfaces/SocketStreamInterface.inc", "raidkon\\unified\\stream\\interfaces\\socketstreaminterface", 0},
+		{"polyfill/stream/interfaces/DirectoryStreamInterface.inc", "raidkon\\unified\\polyfill\\stream\\interfaces\\directorystreaminterface", 0},
+		{NULL, NULL, 0},
 	};
 
 	return raidkon_unified_stream_bootstrap_compile_list(
@@ -62,19 +77,19 @@ bool raidkon_unified_stream_bootstrap_spl_handlers(
 	size_t inc_path_size
 )
 {
-	static const char *modules[] = {
-		"polyfill/stream/toResource.inc",
-		"polyfill/stream/ResourceStream.inc",
-		"polyfill/stream/StreamWrapper.inc",
-		"stream/ProxyStream.inc",
-		"polyfill/stream/DirectoryProxyStream.inc",
-		"polyfill/stream/ProxyNativeStream.inc",
-		"stream/SocketProxyStream.inc",
-		"polyfill/stream/Native.inc",
-		"polyfill/stream/func_internal.inc",
-		"polyfill/stream/func.inc",
-		"polyfill/stream/bootstrap.inc",
-		NULL,
+	static const raidkon_unified_stream_bootstrap_module modules[] = {
+		{"polyfill/stream/toResource.inc", "raidkon\\unified\\polyfill\\stream\\toresource", 1},
+		{"polyfill/stream/ResourceStream.inc", "raidkon\\unified\\polyfill\\stream\\resourcestream", 0},
+		{"polyfill/stream/StreamWrapper.inc", "raidkon\\unified\\polyfill\\stream\\streamwrapper", 0},
+		{"stream/ProxyStream.inc", "raidkon\\unified\\stream\\proxystream", 0},
+		{"polyfill/stream/DirectoryProxyStream.inc", "raidkon\\unified\\polyfill\\stream\\directoryproxystream", 0},
+		{"polyfill/stream/ProxyNativeStream.inc", "raidkon\\unified\\polyfill\\stream\\proxynativestream", 0},
+		{"stream/SocketProxyStream.inc", "raidkon\\unified\\stream\\socketproxystream", 0},
+		{"polyfill/stream/Native.inc", "raidkon\\unified\\polyfill\\stream\\native", 0},
+		{"polyfill/stream/func_internal.inc", "raidkon\\unified\\polyfill\\stream\\isselectinterrupted", 1},
+		{"polyfill/stream/func.inc", "raidkon\\unified\\polyfill\\stream\\stream_select", 1},
+		{"polyfill/stream/bootstrap.inc", NULL, 0},
+		{NULL, NULL, 0},
 	};
 
 	return raidkon_unified_stream_bootstrap_compile_list(

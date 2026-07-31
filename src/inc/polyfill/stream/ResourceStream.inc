@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\ResourceStream', false)) {
+	return;
+}
 use raidkon\unified\fs\interfaces\StatInfoInterface;
 use function raidkon\unified\polyfill\fs\statInfoFromArray;
 use raidkon\unified\polyfill\stream\enums\StreamType;

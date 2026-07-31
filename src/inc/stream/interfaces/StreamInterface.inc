@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\stream\interfaces;
 
+
+if (\interface_exists(__NAMESPACE__ . '\\StreamInterface', false)) {
+	return;
+}
 use raidkon\unified\fs\interfaces\StatInfoInterface;
 use raidkon\unified\stream\enums\LockOperation;
 use raidkon\unified\polyfill\stream\enums\StreamType;

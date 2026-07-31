@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\function_exists(__NAMESPACE__ . '\\stream_select')) {
+	return;
+}
 /**
  * {@see stream_select()} с повтором при EINTR (embed / Go host сигналы).
  *

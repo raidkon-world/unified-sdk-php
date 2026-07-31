@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream\enums;
 
+
+if (\enum_exists(__NAMESPACE__ . '\\StreamType', false)) {
+	return;
+}
 /**
  * {@see stream_get_meta_data()} {@code stream_type} — все известные значения PHP + custom ops.
  */

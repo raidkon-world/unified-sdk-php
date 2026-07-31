@@ -20,7 +20,10 @@ declare(strict_types=1);
 		return;
 	}
 
-	if (\enum_exists('raidkon\unified\stream\enums\LockOperation', false)) {
+	if (
+		\enum_exists('raidkon\unified\stream\enums\LockOperation', false)
+		|| \enum_exists('raidkon\unified\polyfill\stream\enums\StreamType', false)
+	) {
 		return;
 	}
 

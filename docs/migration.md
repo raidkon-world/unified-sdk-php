@@ -110,6 +110,10 @@ git push origin main --tags
 
 - **Fix:** `LockOperation` и другие stream enums — guard в `stream/bootstrap.inc` (`enum_exists`), ранний выход C-bootstrap при уже загруженном `LockOperation`, PID в `/tmp/raidkon_unified_boot_*` (параллельные процессы), не повторять bootstrap после частичной загрузки.
 
+### 1.0.9
+
+- **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `src/inc/polyfill/stream/*.inc` (прямой `require` из `extension_dir` после RINIT `/tmp/raidkon_unified_boot_*.php`), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`.
+
 ---
 
 ## CI (GitHub Actions)

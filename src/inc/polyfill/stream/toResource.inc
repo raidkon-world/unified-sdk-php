@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\function_exists(__NAMESPACE__ . '\\toResource')) {
+	return;
+}
 use raidkon\unified\exceptions\fs\Exception as FsException;
 use raidkon\unified\polyfill\stream\interfaces\DirectoryStreamInterface;
 use raidkon\unified\stream\interfaces\StreamInterface;

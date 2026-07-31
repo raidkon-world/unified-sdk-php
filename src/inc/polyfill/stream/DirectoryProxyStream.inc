@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\DirectoryProxyStream', false)) {
+	return;
+}
 use raidkon\unified\polyfill\stream\enums\StreamType;
 use raidkon\unified\polyfill\stream\interfaces\DirectoryStreamInterface;
 

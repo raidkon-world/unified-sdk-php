@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\Native', false)) {
+	return;
+}
 /** C-runtime bridge: вызов оригинальных PHP internal stream-функций без рекурсии через override. */
 final class Native
 {

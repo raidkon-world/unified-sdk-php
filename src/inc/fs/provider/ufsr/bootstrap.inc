@@ -1,37 +1,44 @@
 <?php
 declare(strict_types=1);
 
+require_once \dirname(__DIR__, 3) . '/bootstrap_safe.inc';
+
 /** Подключение всех модулей UFSR v2 (без autoload). */
 (function (): void {
 	$dir = \dirname(__FILE__);
+	$ns = 'raidkon\\unified\\fs\\provider\\ufsr\\';
+
 	$files = [
-		'Constants.inc',
-		'Wire.inc',
-		'Superblock.inc',
-		'ClustersBlock.inc',
-		'InternalPath.inc',
-		'PathHasher.inc',
-		'Image.inc',
-		'PageLayout.inc',
-		'ChildRecord.inc',
-		'DirectoryReader.inc',
-		'IndexBuckets.inc',
-		'IndexReader.inc',
-		'PathResolver.inc',
-		'PayloadReader.inc',
-		'ResolvedEntry.inc',
-		'FreeList.inc',
-		'DirectoryWriter.inc',
-		'IndexWriter.inc',
-		'PayloadWriter.inc',
-		'ImageMutator.inc',
-		'PackSession.inc',
-		'EntityInfo.inc',
-		'ContentStream.inc',
-		'ImagePacker.inc',
-		'UfsrFs.inc',
+		'Constants.inc' => $ns . 'Constants',
+		'Wire.inc' => $ns . 'Wire',
+		'Superblock.inc' => $ns . 'Superblock',
+		'ClustersBlock.inc' => $ns . 'ClustersBlock',
+		'InternalPath.inc' => $ns . 'InternalPath',
+		'PathHasher.inc' => $ns . 'PathHasher',
+		'Image.inc' => $ns . 'Image',
+		'PageLayout.inc' => $ns . 'PageLayout',
+		'ChildRecord.inc' => $ns . 'ChildRecord',
+		'DirectoryReader.inc' => $ns . 'DirectoryReader',
+		'IndexBuckets.inc' => $ns . 'IndexBuckets',
+		'IndexReader.inc' => $ns . 'IndexReader',
+		'PathResolver.inc' => $ns . 'PathResolver',
+		'PayloadReader.inc' => $ns . 'PayloadReader',
+		'ResolvedEntry.inc' => $ns . 'ResolvedEntry',
+		'FreeList.inc' => $ns . 'FreeRangeList',
+		'DirectoryWriter.inc' => $ns . 'DirectoryWriter',
+		'IndexWriter.inc' => $ns . 'IndexWriter',
+		'PayloadWriter.inc' => $ns . 'PayloadWriter',
+		'ImageMutator.inc' => $ns . 'ImageMutator',
+		'PackSession.inc' => $ns . 'PackSession',
+		'EntityInfo.inc' => $ns . 'EntityInfo',
+		'ContentStream.inc' => $ns . 'ContentStream',
+		'ImagePacker.inc' => $ns . 'ImagePacker',
+		'UfsrFs.inc' => $ns . 'UfsrFs',
 	];
-	foreach ($files as $file) {
-		require_once $dir . '/' . $file;
+
+	foreach ($files as $file => $fqcn) {
+		raidkon_unified_bootstrap_load_once($fqcn, static function () use ($dir, $file): void {
+			require_once $dir . '/' . $file;
+		});
 	}
 })();

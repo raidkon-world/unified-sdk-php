@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\ProxyNativeStream', false)) {
+	return;
+}
 use raidkon\unified\fs\interfaces\StatInfoInterface;
 use raidkon\unified\polyfill\stream\enums\StreamType;
 use raidkon\unified\polyfill\stream\interfaces\NativeBackedStreamInterface;

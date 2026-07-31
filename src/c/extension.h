@@ -4,7 +4,7 @@
 extern zend_module_entry raidkon_unified_module_entry;
 #define phpext_raidkon_unified_ptr &raidkon_unified_module_entry
 
-#define PHP_RAIDKON_UNIFIED_VERSION "1.0.8"
+#define PHP_RAIDKON_UNIFIED_VERSION "1.0.9"
 #define PHP_RAIDKON_UNIFIED_EXTNAME "raidkon_unified"
 
 #ifdef ZTS

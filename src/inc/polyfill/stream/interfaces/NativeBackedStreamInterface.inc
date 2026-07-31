@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream\interfaces;
 
+
+if (\interface_exists(__NAMESPACE__ . '\\NativeBackedStreamInterface', false)) {
+	return;
+}
 /**
  * Мост между unified handler и нативными функциями PHP для работы с потоками.
  *

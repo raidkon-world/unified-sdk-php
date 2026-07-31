@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\SocketProxyStream', false)) {
+	return;
+}
 use raidkon\unified\polyfill\stream\enums\StreamType;
 use raidkon\unified\stream\enums\CryptoMethod;
 use raidkon\unified\stream\interfaces\CryptoMetaInterface;

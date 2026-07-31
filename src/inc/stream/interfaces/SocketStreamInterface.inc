@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\stream\interfaces;
 
+
+if (\interface_exists(__NAMESPACE__ . '\\SocketStreamInterface', false)) {
+	return;
+}
 use raidkon\unified\polyfill\stream\enums\StreamType;
 use raidkon\unified\stream\enums\CryptoMethod;
 

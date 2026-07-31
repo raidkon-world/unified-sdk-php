@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream\interfaces;
 
+
+if (\interface_exists(__NAMESPACE__ . '\\StreamInterface', false)) {
+	return;
+}
 use raidkon\unified\stream\interfaces\StreamInterface as CoreStreamInterface;
 
 /**

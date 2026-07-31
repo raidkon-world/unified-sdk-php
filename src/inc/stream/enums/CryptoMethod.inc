@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\stream\enums;
 
+
+if (\enum_exists(__NAMESPACE__ . '\\CryptoMethod', false)) {
+	return;
+}
 /**
  * Метод TLS для {@see \raidkon\unified\stream\interfaces\SocketStreamInterface::enableCrypto()}.
  *

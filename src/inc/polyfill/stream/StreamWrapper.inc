@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream;
 
+
+if (\class_exists(__NAMESPACE__ . '\\StreamWrapper', false)) {
+	return;
+}
 use raidkon\unified\stream\interfaces\StreamInterface;
 
 /**

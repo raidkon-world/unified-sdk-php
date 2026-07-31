@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once \dirname(__DIR__) . '/bootstrap_safe.inc';
+
 /** Load stream layer from extension-dir (not __DIR__ alone — compile-to-/tmp safe). */
 $extDir = \rtrim((string) \ini_get('extension_dir'), '/') . '/stream';
 $dir = \is_dir($extDir) ? $extDir : __DIR__;
@@ -24,23 +26,25 @@ $loadPolyfill = static function (string $relative) use ($polyfillDir, $polyfillF
 	require_once $path;
 };
 
-$loadOnce = static function (string $fqcn, callable $loader) use ($load, $loadPolyfill): void {
-	if (\enum_exists($fqcn, false) || \interface_exists($fqcn, false) || \class_exists($fqcn, false)) {
-		return;
-	}
-	$loader();
-};
-
-$loadOnce('raidkon\unified\polyfill\stream\enums\StreamType', static fn () => $loadPolyfill('enums/StreamType.inc'));
-$loadOnce('raidkon\unified\stream\enums\LockOperation', static fn () => $load('enums/LockOperation.inc'));
-$loadOnce('raidkon\unified\stream\enums\CryptoMethod', static fn () => $load('enums/CryptoMethod.inc'));
+raidkon_unified_bootstrap_load_once(
+	'raidkon\unified\polyfill\stream\enums\StreamType',
+	static fn () => $loadPolyfill('enums/StreamType.inc')
+);
+raidkon_unified_bootstrap_load_once(
+	'raidkon\unified\stream\enums\LockOperation',
+	static fn () => $load('enums/LockOperation.inc')
+);
+raidkon_unified_bootstrap_load_once(
+	'raidkon\unified\stream\enums\CryptoMethod',
+	static fn () => $load('enums/CryptoMethod.inc')
+);
 
 foreach ([
 	'raidkon\unified\stream\interfaces\StreamInterface' => static fn () => $load('interfaces/StreamInterface.inc'),
 	'raidkon\unified\stream\interfaces\CryptoMetaInterface' => static fn () => $load('interfaces/CryptoMetaInterface.inc'),
 	'raidkon\unified\stream\interfaces\SocketStreamInterface' => static fn () => $load('interfaces/SocketStreamInterface.inc'),
 ] as $fqcn => $loader) {
-	$loadOnce($fqcn, $loader);
+	raidkon_unified_bootstrap_load_once($fqcn, $loader);
 }
 
 foreach ([
@@ -48,5 +52,5 @@ foreach ([
 	'raidkon\unified\polyfill\stream\interfaces\StreamInterface' => static fn () => $loadPolyfill('interfaces/StreamInterface.inc'),
 	'raidkon\unified\polyfill\stream\interfaces\DirectoryStreamInterface' => static fn () => $loadPolyfill('interfaces/DirectoryStreamInterface.inc'),
 ] as $fqcn => $loader) {
-	$loadOnce($fqcn, $loader);
+	raidkon_unified_bootstrap_load_once($fqcn, $loader);
 }

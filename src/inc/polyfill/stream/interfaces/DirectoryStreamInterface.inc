@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace raidkon\unified\polyfill\stream\interfaces;
 
+
+if (\interface_exists(__NAMESPACE__ . '\\DirectoryStreamInterface', false)) {
+	return;
+}
 use raidkon\unified\polyfill\stream\enums\StreamType;
 
 /**
