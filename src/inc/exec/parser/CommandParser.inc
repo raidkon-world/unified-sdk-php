@@ -162,4 +162,44 @@ final class CommandParser
 
 		return "'" . \str_replace("'", "'\\''", $token) . "'";
 	}
+
+	/**
+	 * Нужен нативный shell (/bin/sh -c), а не разбор в argv: редиректы, ;, &, подстановки и т.п.
+	 * ExecuteParser обрабатывает только |, &&, || на верхнем уровне.
+	 */
+	public static function requiresNativeShell(string $command): bool
+	{
+		$len = \strlen($command);
+		$quote = null;
+
+		for ($i = 0; $i < $len; $i++) {
+			$ch = $command[$i];
+
+			if ($quote !== null) {
+				if ($ch === '\\' && $quote === '"' && $i + 1 < $len) {
+					$i++;
+					continue;
+				}
+				if ($ch === $quote) {
+					$quote = null;
+				}
+				continue;
+			}
+
+			if ($ch === '"' || $ch === "'") {
+				$quote = $ch;
+				continue;
+			}
+
+			if ($ch === '>' || $ch === '<' || $ch === ';' || $ch === '|' || $ch === '&' || $ch === '`') {
+				return true;
+			}
+
+			if ($ch === '$' && $i + 1 < $len && $command[$i + 1] === '(') {
+				return true;
+			}
+		}
+
+		return false;
+	}
 }

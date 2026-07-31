@@ -36,7 +36,7 @@ final class ExecuteSpecCompiler
 	{
 		$tree = CommandTree::parse($raw);
 		$flags = self::analyze($tree);
-		$shell = $tree->build();
+		$shell = CommandParser::requiresNativeShell($raw) ? $raw : $tree->build();
 		$argv = (!$flags['isPipeline'] && !$flags['isCompound'] && $tree instanceof ExecuteCommand)
 			? ($directArgv ?? $tree->argv)
 			: null;
