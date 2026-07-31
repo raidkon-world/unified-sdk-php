@@ -10,6 +10,16 @@ declare(strict_types=1);
 		return;
 	}
 
+	// ext RINIT компилирует inc через /tmp/raidkon_unified_boot_*.php; require того же
+	// файла из extension_dir даёт «Cannot redeclare class».
+	if (\extension_loaded('raidkon_unified')) {
+		return;
+	}
+
+	if (\class_exists('raidkon\unified\async\exceptions\AsyncException', false)) {
+		return;
+	}
+
 	$prefix = raidkon_unified_bootstrap_resolve_inc_prefix();
 	if ($prefix === null) {
 		return;
@@ -53,7 +63,7 @@ function raidkon_unified_bootstrap_resolve_inc_prefix(): ?string
 	}
 
 	$extDir = ini_get('extension_dir');
-	if (is_string($extDir) && $extDir !== '') {
+	if (is_string($extDir) && $extDir !== '' && !\extension_loaded('raidkon_unified')) {
 		$candidates[] = rtrim($extDir, '/\\') . '/';
 	}
 

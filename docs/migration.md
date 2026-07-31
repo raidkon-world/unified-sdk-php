@@ -98,6 +98,14 @@ git push origin main --tags
 
 - **Breaking:** удалён shim `raidkon\unified\async\await` и связанные `all` / `allSettled` / `any` / `race` из `async/functions.inc`. Канонический API — `raidkon\unified\polyfill\async\await` и статические методы `Promise::all()` / `allSettled()` / `any()` / `race()`.
 
+### 1.0.6
+
+- **Fix:** `exec("cmd > /dev/null")` — shell-редиректы и метасимволы идут через нативный `/bin/sh -c` (`CommandParser::requiresNativeShell`).
+
+### 1.0.7
+
+- **Fix:** `bootstrap-php.php` не подключает `src/inc` из `extension_dir`, если загружен `ext-raidkon_unified` (иначе «Cannot redeclare class» после RINIT).
+
 ---
 
 ## CI (GitHub Actions)
