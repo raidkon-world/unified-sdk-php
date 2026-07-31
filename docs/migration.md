@@ -114,6 +114,10 @@ git push origin main --tags
 
 - **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `src/inc/polyfill/stream/*.inc` (прямой `require` из `extension_dir` после RINIT `/tmp/raidkon_unified_boot_*.php`), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`. Общий helper `src/inc/bootstrap_safe.inc` для userland `bootstrap.inc` (stream, ufsr, phar).
 
+### 1.0.10
+
+- **Fix:** `polyfill/stream/bootstrap.inc` — `function_exists` guard для `registerStreamWrapper()` (Sentry #703 double-load через comprehensive bootstrap repro).
+
 ---
 
 ## CI (GitHub Actions)
