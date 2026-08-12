@@ -12,7 +12,7 @@
 
 bool raidkon_unified_http_bootstrap_spl(
 	const char *prefix,
-	int *boot_index,
+	int *modules_loaded,
 	char *inc_path,
 	size_t inc_path_size
 )
@@ -29,8 +29,11 @@ bool raidkon_unified_http_bootstrap_spl(
 
 	for (int m = 0; modules[m] != NULL; m++) {
 		snprintf(inc_path, inc_path_size, "%s%s", prefix, modules[m]);
-		if (!raidkon_unified_bootstrap_compile_module(inc_path, (*boot_index)++)) {
+		if (!raidkon_unified_bootstrap_compile_module(inc_path)) {
 			return 0;
+		}
+		if (modules_loaded != NULL) {
+			(*modules_loaded)++;
 		}
 	}
 

@@ -1,9 +1,7 @@
 #ifndef RAIDKON_UNIFIED_BOOTSTRAP_INTERNAL_H
 #define RAIDKON_UNIFIED_BOOTSTRAP_INTERNAL_H
 
-#include "php.h"
-
-bool raidkon_unified_bootstrap_compile_module(const char *inc_path, int boot_index);
+bool raidkon_unified_bootstrap_compile_module(const char *inc_path);
 
 bool raidkon_unified_bootstrap_symbol_exists(const char *lc_name, zend_bool is_function);
 

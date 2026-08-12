@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once \dirname(__DIR__) . '/bootstrap_safe.inc';
 
-/** Load stream layer from extension-dir (not __DIR__ alone — compile-to-/tmp safe). */
+/** Load stream layer from extension_dir (canonical path for RINIT + userland require_once). */
 $extDir = \rtrim((string) \ini_get('extension_dir'), '/') . '/stream';
 $dir = \is_dir($extDir) ? $extDir : __DIR__;
 

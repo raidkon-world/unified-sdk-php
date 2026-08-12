@@ -36,9 +36,12 @@ jobs:
               ./scripts/build.sh
               VERSION="$(tr -d "[:space:]" < VERSION)"
               cp -f .build/dist/raidkon_unified.so "raidkon-unified-${VERSION}.so"
-              php -m | grep -q raidkon_unified || {
-                php -d "extension=$(pwd)/raidkon-unified-${VERSION}.so" -r "echo raidkon\\unified\\version();"
-              }
+              EXT_DIR="$(php-config --extension-dir)"
+              cp -f "raidkon-unified-${VERSION}.so" "${EXT_DIR}/raidkon_unified.so"
+              cp -a src/inc/. "${EXT_DIR}/"
+              echo extension=raidkon_unified > /usr/local/etc/php/conf.d/raidkon_unified.ini
+              php -m | grep -q raidkon_unified
+              ./scripts/run-bootstrap-tests.sh
             '
 
       - name: Build extension (Alpine, PHP 8.4)

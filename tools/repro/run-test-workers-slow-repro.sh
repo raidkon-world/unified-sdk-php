@@ -4,7 +4,7 @@
 # Не чинит ничего — только замеряет wall-clock при extension ON vs OFF.
 #
 # Два эффекта:
-#   1) Cold start PHP с raidkon_unified ~в 2× дольше (RINIT: ~100+ compile_module → /tmp/raidkon_unified_boot_*).
+#   1) Cold start PHP с raidkon_unified ~в 2× дольше (RINIT: compile_module из extension_dir).
 #   2) Потребители (zetep backend tools/test/codecept.sh) держат flock на весь lifetime воркера
 #      (CODECEPT_FLOCK_RUNTIME=1) из‑за гонок bootstrap — N воркеров фактически идут почти подряд.
 #

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Idempotent helpers for userland bootstrap.inc loaders.
- * Safe when ext RINIT already compiled the same symbols via /tmp/raidkon_unified_boot_*.php.
+ * Safe when ext RINIT already loaded the same symbols from extension_dir.
  */
 if (!\function_exists('raidkon_unified_bootstrap_symbol_exists')) {
 	function raidkon_unified_bootstrap_symbol_exists(string $fqcn): bool

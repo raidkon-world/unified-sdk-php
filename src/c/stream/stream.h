@@ -15,21 +15,21 @@ void raidkon_unified_stream_mshutdown(int module_number, int module_type);
  */
 bool raidkon_unified_stream_bootstrap_spl_interfaces(
 	const char *prefix,
-	int *boot_index,
+	int *modules_loaded,
 	char *inc_path,
 	size_t inc_path_size
 );
 
 bool raidkon_unified_stream_bootstrap_spl_handlers(
 	const char *prefix,
-	int *boot_index,
+	int *modules_loaded,
 	char *inc_path,
 	size_t inc_path_size
 );
 
 bool raidkon_unified_stream_bootstrap_spl(
 	const char *prefix,
-	int *boot_index,
+	int *modules_loaded,
 	char *inc_path,
 	size_t inc_path_size
 );

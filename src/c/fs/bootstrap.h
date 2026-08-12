@@ -5,7 +5,7 @@
 
 bool raidkon_unified_fs_bootstrap_spl(
 	const char *prefix,
-	int *boot_index,
+	int *modules_loaded,
 	char *inc_path,
 	size_t inc_path_size
 );

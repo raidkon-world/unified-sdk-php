@@ -12,7 +12,6 @@
 #include "main/php_streams.h"
 #include <dlfcn.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "extension.h"
 #include "bootstrap.h"
@@ -71,54 +70,49 @@ static zend_string *raidkon_unified_bootstrap_read_file(const char *path)
 	return contents;
 }
 
-bool raidkon_unified_bootstrap_compile_module(const char *inc_path, int boot_index)
+bool raidkon_unified_bootstrap_compile_module(const char *inc_path)
 {
-	zend_string *code;
-	FILE *boot_fp;
 	zend_file_handle file_handle;
 	zend_op_array *op_array;
 	zend_execute_data *orig_execute_data = EG(current_execute_data);
-	char boot_path[80];
+	zend_string *code = NULL;
 
-	snprintf(
-		boot_path,
-		sizeof(boot_path),
-		"/tmp/raidkon_unified_boot_%d_%d.php",
-		(int) getpid(),
-		boot_index
-	);
+	if (inc_path == NULL || inc_path[0] == '\0') {
+		return 0;
+	}
 
 	code = raidkon_unified_bootstrap_read_file(inc_path);
 	if (!code) {
 		return 0;
 	}
-	boot_fp = fopen(boot_path, "wb");
-	if (!boot_fp) {
-		zend_string_release(code);
-		return 0;
-	}
-	if (ZSTR_LEN(code) >= 5 && strncmp(ZSTR_VAL(code), "<?php", 5) == 0) {
-		fwrite(ZSTR_VAL(code), 1, ZSTR_LEN(code), boot_fp);
-	} else {
-		fwrite("<?php\n", 1, 6, boot_fp);
-		fwrite(ZSTR_VAL(code), 1, ZSTR_LEN(code), boot_fp);
-	}
-	fclose(boot_fp);
-	zend_string_release(code);
 
-	zend_stream_init_filename(&file_handle, boot_path);
-	op_array = zend_compile_file(&file_handle, ZEND_INCLUDE);
-	zend_destroy_file_handle(&file_handle);
+	if (ZSTR_LEN(code) >= 5 && strncmp(ZSTR_VAL(code), "<?php", 5) == 0) {
+		zend_string_release(code);
+		code = NULL;
+		zend_stream_init_filename(&file_handle, inc_path);
+		op_array = zend_compile_file(&file_handle, ZEND_INCLUDE);
+		zend_destroy_file_handle(&file_handle);
+	} else {
+		zend_string *prefixed = zend_string_alloc(ZSTR_LEN(code) + 7, 0);
+
+		memcpy(ZSTR_VAL(prefixed), "<?php\n", 6);
+		memcpy(ZSTR_VAL(prefixed) + 6, ZSTR_VAL(code), ZSTR_LEN(code));
+		ZSTR_VAL(prefixed)[ZSTR_LEN(code) + 6] = '\0';
+		ZSTR_LEN(prefixed) = ZSTR_LEN(code) + 6;
+		zend_string_release(code);
+		op_array = zend_compile_string(prefixed, inc_path, ZEND_COMPILE_POSITION_AT_OPEN_TAG);
+		zend_string_release(prefixed);
+	}
+
 	if (!op_array) {
-		unlink(boot_path);
 		return 0;
 	}
+
 	EG(current_execute_data) = NULL;
 	zend_execute(op_array, NULL);
 	EG(current_execute_data) = orig_execute_data;
 	destroy_op_array(op_array);
 	efree(op_array);
-	unlink(boot_path);
 
 	return 1;
 }
@@ -161,7 +155,7 @@ void raidkon_unified_bootstrap_spl_classes(void)
 	static const char *prefixes[4];
 	static zend_bool prefixes_ready = 0;
 	char inc_path[512];
-	int boot_index;
+	int modules_loaded;
 
 	if (raidkon_unified_spl_bootstrapped || raidkon_unified_spl_bootstrapping) {
 		return;
@@ -209,38 +203,38 @@ void raidkon_unified_bootstrap_spl_classes(void)
 		zend_bool ok = 1;
 		zend_bool any_loaded = 0;
 
-		boot_index = 0;
-		if (!raidkon_unified_stream_bootstrap_spl_interfaces(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		modules_loaded = 0;
+		if (!raidkon_unified_stream_bootstrap_spl_interfaces(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
-			if (boot_index > 0) {
+			if (modules_loaded > 0) {
 				any_loaded = 1;
 			}
 		}
-		if (ok && !raidkon_unified_async_bootstrap_spl(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		if (ok && !raidkon_unified_async_bootstrap_spl(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
-			if (boot_index > 0) {
+			if (modules_loaded > 0) {
 				any_loaded = 1;
 			}
 		}
-		if (ok && !raidkon_unified_http_bootstrap_spl(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		if (ok && !raidkon_unified_http_bootstrap_spl(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
-			if (boot_index > 0) {
+			if (modules_loaded > 0) {
 				any_loaded = 1;
 			}
 		}
-		if (ok && !raidkon_unified_fs_bootstrap_spl(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		if (ok && !raidkon_unified_fs_bootstrap_spl(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
-			if (boot_index > 0) {
+			if (modules_loaded > 0) {
 				any_loaded = 1;
 			}
 		}
-		if (ok && !raidkon_unified_stream_bootstrap_spl_handlers(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		if (ok && !raidkon_unified_stream_bootstrap_spl_handlers(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
-			if (boot_index > 0) {
+			if (modules_loaded > 0) {
 				any_loaded = 1;
 			}
 		}
-		if (ok && !raidkon_unified_exec_bootstrap_spl(prefixes[p], &boot_index, inc_path, sizeof(inc_path))) {
+		if (ok && !raidkon_unified_exec_bootstrap_spl(prefixes[p], &modules_loaded, inc_path, sizeof(inc_path))) {
 			ok = 0;
 			any_loaded = 1;
 		}

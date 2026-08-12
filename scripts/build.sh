@@ -14,6 +14,8 @@ if [ ! -w autotools ]; then
 	exit 1
 fi
 
+bash "$ROOT/scripts/check-inc-php-open-tag.sh"
+
 if [ -d autom4te.cache ] && [ ! -w autom4te.cache ]; then
 	echo "autom4te.cache принадлежит root — сначала: sudo chown -R \"\$(whoami)\" autom4te.cache" >&2
 	exit 1
