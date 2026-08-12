@@ -304,7 +304,6 @@ function main(): void
         'zend.exception_ignore_args=0',
         'zend.exception_string_param_max_len=15',
         'short_open_tag=0',
-        'date.timezone=UTC',
     ];
 
     $no_file_cache = '-d opcache.file_cache= -d opcache.file_cache_only=0';
@@ -602,7 +601,7 @@ function main(): void
                     $show_progress = false;
                     break;
                 case '--version':
-                    echo '$Id: e4a4563f93fc551e20c91d1d691fff8c457c0dfc $' . "\n";
+                    echo '$Id: 195d17fa0a03723244714bb484c50f76a95679e3 $' . "\n";
                     exit(1);
 
                 default:
