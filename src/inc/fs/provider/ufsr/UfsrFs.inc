@@ -24,7 +24,7 @@ use raidkon\unified\fs\Path;
 use raidkon\unified\stream\interfaces\StreamInterface;
 
 /**
- * UFSR v2 — один файл app.ufsr, mmap/pread, без RAM-кэшей (§ Политика RAM).
+ * UFSR 0.0.1 — один файл app.ufsr, mmap/pread, без RAM-кэшей (§ Политика RAM).
  */
 final class UfsrFs implements FsInterface
 {

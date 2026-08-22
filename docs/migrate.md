@@ -35,7 +35,7 @@ PHP — эталонная реализация по fs/ufsr/stream/exec/socket-
 | Зона | Статус |
 |------|--------|
 | **FS** | `Path`, `Entity`, `EntityInfo`, `Finder`, реестры, dispatch (`src/c/fs/`, `polyfill/fs/`) |
-| **UFSR** | `UfsrFs`, wire v2, packer, `src/inc/fs/provider/ufsr/`, bootstrap в `src/c/fs/bootstrap.c` |
+| **UFSR** | `UfsrFs`, wire 0.0.1, packer, `src/inc/fs/provider/ufsr/`, bootstrap в `src/c/fs/bootstrap.c` |
 | **Stream** | `StreamInterface`, `SocketStreamInterface`, proxy, C `stream_ops.c` |
 | **Exec** | `Execute`, `ExecuteRegistry`, pipes, builtin overrides |
 | **Socket bridge** | wire v2, `Client`, `Server.onEvent` + `Server.loop(ms?)`, C wire-слой, `CallPromiseInterface` |

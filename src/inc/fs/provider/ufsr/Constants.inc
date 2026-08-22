@@ -6,7 +6,7 @@ namespace raidkon\unified\fs\provider\ufsr;
 final class Constants
 {
 	public const MAGIC = 'UFSR';
-	public const FORMAT_VERSION = 2;
+	public const FORMAT_VERSION = 1;
 	public const SUPERBLOCK_SIZE = 56;
 	public const CLUSTERS_OFFSET = 56;
 	public const FREE_LIST_REGION_SIZE = 8_388_608;

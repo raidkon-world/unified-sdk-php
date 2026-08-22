@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once \dirname(__DIR__, 3) . '/bootstrap_safe.inc';
 
-/** Подключение всех модулей UFSR v2 (без autoload). */
+/** Подключение всех модулей UFSR 0.0.1 (без autoload). */
 (function (): void {
 	$dir = \dirname(__FILE__);
 	$ns = 'raidkon\\unified\\fs\\provider\\ufsr\\';

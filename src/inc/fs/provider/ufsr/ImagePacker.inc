@@ -7,7 +7,7 @@ use raidkon\unified\fs\interfaces\RegistryEntryInterface;
 use raidkon\unified\fs\interfaces\RegistryFilesInterface;
 
 /**
- * Одноразовая сборка образа v2 при initRegistryFiles.
+ * Одноразовая сборка образа UFSR 0.0.1 при initRegistryFiles.
  * Дерево планируется только на время pack; в runtime UfsrFs ничего не кэширует.
  */
 final class ImagePacker
