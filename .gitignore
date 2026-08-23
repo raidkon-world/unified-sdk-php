@@ -6,6 +6,7 @@
 /build/dist/
 /.build/
 *.lo
+*.loT
 *.la
 *.dep
 *.so
@@ -38,7 +39,7 @@ conftest.*
 /src/Makefile
 /src/Makefile.*
 /src/run-tests.php
-
+/src/src/
 
 /.idea/
 /.vscode/

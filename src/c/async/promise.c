@@ -215,9 +215,8 @@ static const zend_function_entry sb_wire_internal_functions[] = {
 	PHP_FE_END
 };
 
-void raidkon_unified_async_minit(int module_number, int module_type)
+void raidkon_async_wire_minit(int module_type)
 {
-	(void) module_number;
 	(void) module_type;
 	zend_register_functions(NULL, sb_wire_internal_functions, NULL, MODULE_PERSISTENT);
 }

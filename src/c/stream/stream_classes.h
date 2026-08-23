@@ -1,0 +1,17 @@
+#ifndef RAIDKON_UNIFIED_STREAM_CLASSES_H
+#define RAIDKON_UNIFIED_STREAM_CLASSES_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_proxy_stream_ce;
+extern zend_class_entry *raidkon_unified_socket_proxy_stream_ce;
+extern zend_class_entry *raidkon_unified_resource_stream_ce;
+extern zend_class_entry *raidkon_unified_proxy_native_stream_ce;
+extern zend_class_entry *raidkon_unified_directory_proxy_stream_ce;
+extern zend_class_entry *raidkon_unified_stream_wrapper_ce;
+extern zend_class_entry *raidkon_unified_stream_native_class_ce;
+
+void raidkon_unified_stream_classes_minit(void);
+void raidkon_unified_stream_classes_mshutdown(void);
+
+#endif

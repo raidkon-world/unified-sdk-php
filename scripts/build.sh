@@ -21,6 +21,9 @@ if [ -d autom4te.cache ] && [ ! -w autom4te.cache ]; then
 	exit 1
 fi
 
+# phpize не перегенерирует configure при изменении config.m4 — сбрасываем устаревшие артефакты.
+rm -f configure config.h.in config.h config.status config.nice config.log libtool
+rm -f Makefile Makefile.fragments Makefile.objects run-tests.php
 phpize
 mkdir -p .build/out .build/dist
 (

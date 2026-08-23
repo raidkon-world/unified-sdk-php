@@ -83,6 +83,7 @@ Namespace `raidkon\unified\serviceBridge\`:
 |-------------|------|------------|
 | `raidkon\unified\version()` | `extension.c` | Версия расширения |
 | `raidkon_unified_fs_native($internal, $args)` | `fs/binding.c` | Вызов pre-override internal из userland |
+| `raidkon_unified_fs_registry_files_init_apply($fs, $registry)` | `fs/registry_files_init.c` | C-порт `RegistryFilesInit::apply` |
 | `raidkon_unified_exec_native($internal, $args)` | `exec/exec_binding.c` | То же для exec |
 | `__st_server_poll_internal()` | `service_bridge/binding.c` | Внутренний poll сервера |
 
@@ -171,6 +172,26 @@ stream interfaces
 Списки модулей: `fs/bootstrap.c`, `stream/bootstrap.c`, `exec/bootstrap.c`.
 
 Порядок MINIT подсистем (`extension.c`): FS → Exec → Stream → Socket bridge.
+
+### 7.1. Путь к inc-free RINIT (FS tail)
+
+Цель: убрать компиляцию `.inc` из `raidkon_unified_bootstrap_spl_classes()` при MINIT/RINIT, оставив только C SPL + провайдеры.
+
+| Область | Статус | C-модуль / примечание |
+|---------|--------|------------------------|
+| `RegistryFilesInit` | **C** | `fs/registry_files_init.c` — `raidkon_fs_registry_files_init_apply()`, binding `raidkon_unified_fs_registry_files_init_apply()`; native `Fs::initRegistryFiles` вызывает C напрямую |
+| `fs/provider/phar/Meta`, `PathInfo`, `FileContentStream` | **stub C** | `fs/phar/phar_minit.c` — пустые final-классы для `bootstrap_load_once` |
+| `fs/provider/phar/Fs` | **PHP** | `Fs.inc` (~1k строк, зависит от ext-phar) — полный порт блокирует inc-free phar |
+| `RegistryFiles` / `RegistryEntry` | **SPL stub** | `spl/fs/options.c` — методы пока в `.inc`; нужны для `registry->all()` из C |
+| `async` combinators `all`/`any`/`allSettled` | **stub C** | `async/combinators.c` — pending-only; низкий приоритет |
+| UFSR provider | **частично C** | `fs/ufsr/*` — wire/image/fs в C, остальное через stub + PHP fallback при bootstrap |
+
+**Следующие шаги (FS):**
+
+1. Реализовать `RegistryFiles` / `RegistryEntry` методы в C (`spl/fs/options.c` или отдельный модуль).
+2. Убрать `RegistryFilesInit.inc` из `fs/interfaces.inc` после проверки, что binding доступен до bootstrap.
+3. Портировать `phar\Fs` или оставить opt-in PHP bootstrap (`fs/provider/phar/bootstrap.inc` не в RINIT-списке `fs/bootstrap.c`).
+4. Довести UFSR до полного C (убрать `UfsrFs.inc` из userland bootstrap).
 
 ---
 

@@ -3,14 +3,116 @@
 #endif
 
 #include "php.h"
+#include "Zend/zend_API.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_execute.h"
 #include "internal.h"
 #include "../async/async.h"
 #include "wire/st_client.h"
 #include "wire/st_server.h"
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+#define ST_POLYFILL_PROMISE "raidkon\\unified\\polyfill\\async\\Promise"
+
+typedef struct {
+	php_st_server_t *server;
+	zend_object *server_obj;
+	zend_long ms;
+} sb_loop_ctx_t;
+
+static sb_loop_ctx_t sb_loop_ctx;
+
+static zend_class_entry *sb_lookup_polyfill_ce(const char *name)
+{
+	zend_string *cn = zend_string_init(name, strlen(name), 0);
+	zend_class_entry *ce = zend_lookup_class(cn);
+	zend_string_release(cn);
+	return ce;
+}
+
+static double sb_now_seconds(void)
+{
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (double) tv.tv_sec + (double) tv.tv_usec / 1000000.0;
+}
+
+static zend_result sb_call_promise_deferred(zval *init, zval *return_value)
+{
+	zend_class_entry *ce = sb_lookup_polyfill_ce(ST_POLYFILL_PROMISE);
+	zend_function *fn;
+
+	if (!ce) {
+		return FAILURE;
+	}
+	fn = zend_hash_str_find_ptr(&ce->function_table, "deferred", sizeof("deferred") - 1);
+	if (!fn) {
+		return FAILURE;
+	}
+	zend_call_known_function(fn, NULL, ce, return_value, 1, init, NULL);
+	return EG(exception) ? FAILURE : SUCCESS;
+}
+
+static void sb_invoke_resolve(zval *resolve, zval *value)
+{
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	zval ret;
+
+	if (zend_fcall_info_init(resolve, 0, &fci, &fcc, NULL, NULL) != SUCCESS) {
+		return;
+	}
+	fci.param_count = 1;
+	fci.params = value;
+	fci.retval = &ret;
+	zend_call_function(&fci, &fcc);
+	zval_ptr_dtor(&ret);
+}
+
+static void sb_server_run_loop(php_st_server_t *s, zend_object *server_obj, zend_long ms, zval *resolve)
+{
+	double deadline = 0.0;
+	zend_bool has_deadline = ms > 0;
+
+	if (has_deadline) {
+		deadline = sb_now_seconds() + ((double) ms / 1000.0);
+	}
+
+	while (1) {
+		if (sb_server_is_closed(s)) {
+			zval null;
+			ZVAL_NULL(&null);
+			sb_invoke_resolve(resolve, &null);
+			return;
+		}
+
+		int poll_ms = 200;
+		if (has_deadline) {
+			int remain = (int) ((deadline - sb_now_seconds()) * 1000.0);
+			if (remain <= 0) {
+				zval null;
+				ZVAL_NULL(&null);
+				sb_invoke_resolve(resolve, &null);
+				return;
+			}
+			if (poll_ms > remain) {
+				poll_ms = remain;
+			}
+		}
+
+		zval ev;
+		if (sb_poll_event_into(s, server_obj, poll_ms, &ev) == SUCCESS) {
+			if (sb_server_dispatch_event(s, &ev) == FAILURE) {
+				zval_ptr_dtor(&ev);
+				return;
+			}
+			zval_ptr_dtor(&ev);
+		}
+	}
+}
 
 static zend_object_handlers sb_client_handlers;
 static zend_object_handlers sb_server_handlers;
@@ -143,6 +245,11 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_sb_server_poll_internal, 0, 0, 1)
 	ZEND_ARG_TYPE_INFO(0, timeout_ms, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_sb_server_loop_executor, 0, 0, 2)
+	ZEND_ARG_INFO(0, resolve)
+	ZEND_ARG_INFO(0, reject)
+ZEND_END_ARG_INFO()
+
 PHP_FUNCTION(__st_server_is_closed)
 {
 	zval *server_zv;
@@ -183,6 +290,18 @@ PHP_FUNCTION(__st_server_poll_internal)
 		RETURN_FALSE;
 	}
 	RETURN_ZVAL(&ev, 1, 1);
+}
+
+PHP_FUNCTION(__st_server_loop_executor)
+{
+	zval *resolve, *reject;
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ZVAL(resolve)
+		Z_PARAM_ZVAL(reject)
+	ZEND_PARSE_PARAMETERS_END();
+
+	(void) reject;
+	sb_server_run_loop(sb_loop_ctx.server, sb_loop_ctx.server_obj, sb_loop_ctx.ms, resolve);
 }
 
 PHP_METHOD(Client, __construct)
@@ -437,68 +556,33 @@ PHP_METHOD(Server, onEvent)
 
 PHP_METHOD(Server, loop)
 {
-	extern zval sb_loop_closure;
-	extern zend_bool sb_loop_ready;
-
 	zend_long ms = 0;
+	zval callable, deferred_ret;
+
 	ZEND_PARSE_PARAMETERS_START(0, 1)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG(ms)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (!sb_loop_ready || Z_TYPE(sb_loop_closure) != IS_OBJECT) {
-		zend_throw_exception(zend_ce_exception, "server loop unavailable", 0);
+	if (!sb_lookup_polyfill_ce(ST_POLYFILL_PROMISE)) {
+		zend_throw_exception(zend_ce_exception, "polyfill async Promise is not loaded", 0);
 		RETURN_THROWS();
 	}
 
-	zval argv[2], callable, ms_zv;
-	ZVAL_OBJ_COPY(&argv[0], Z_OBJ_P(ZEND_THIS));
-	ZVAL_LONG(&ms_zv, ms);
-	ZVAL_COPY_VALUE(&argv[1], &ms_zv);
-	ZVAL_COPY(&callable, &sb_loop_closure);
-	zend_fcall_info fci;
-	zend_fcall_info_cache fcc;
-	if (zend_fcall_info_init(&callable, 0, &fci, &fcc, NULL, NULL) != SUCCESS) {
-		zval_ptr_dtor(&argv[0]);
+	sb_loop_ctx.server = php_st_server_obj(Z_OBJ_P(ZEND_THIS));
+	sb_loop_ctx.server_obj = Z_OBJ_P(ZEND_THIS);
+	sb_loop_ctx.ms = ms;
+
+	ZVAL_STRING(&callable, "__st_server_loop_executor");
+	if (sb_call_promise_deferred(&callable, &deferred_ret) != SUCCESS) {
 		zval_ptr_dtor(&callable);
-		zend_throw_exception(zend_ce_exception, "server loop init failed", 0);
+		zend_throw_exception(zend_ce_exception, "polyfill async Promise::deferred failed", 0);
 		RETURN_THROWS();
 	}
-	fci.param_count = 2;
-	fci.params = argv;
-	fci.retval = return_value;
-	zend_call_function(&fci, &fcc);
-	zval_ptr_dtor(&argv[0]);
 	zval_ptr_dtor(&callable);
-}
 
-PHP_METHOD(Server, events)
-{
-	extern zval sb_events_gen_closure;
-	extern zend_bool sb_events_gen_ready;
-
-	ZEND_PARSE_PARAMETERS_NONE();
-	if (!sb_events_gen_ready || Z_TYPE(sb_events_gen_closure) != IS_OBJECT) {
-		zend_throw_exception(zend_ce_exception, "server events generator unavailable", 0);
-		RETURN_THROWS();
-	}
-	zval argv[1], callable;
-	ZVAL_OBJ_COPY(&argv[0], Z_OBJ_P(ZEND_THIS));
-	ZVAL_COPY(&callable, &sb_events_gen_closure);
-	zend_fcall_info fci;
-	zend_fcall_info_cache fcc;
-	if (zend_fcall_info_init(&callable, 0, &fci, &fcc, NULL, NULL) != SUCCESS) {
-		zval_ptr_dtor(&argv[0]);
-		zval_ptr_dtor(&callable);
-		zend_throw_exception(zend_ce_exception, "server events generator init failed", 0);
-		RETURN_THROWS();
-	}
-	fci.param_count = 1;
-	fci.params = argv;
-	fci.retval = return_value;
-	zend_call_function(&fci, &fcc);
-	zval_ptr_dtor(&argv[0]);
-	zval_ptr_dtor(&callable);
+	RETVAL_COPY(&deferred_ret);
+	zval_ptr_dtor(&deferred_ret);
 }
 
 PHP_METHOD(Server, close)
@@ -533,7 +617,6 @@ static const zend_function_entry sb_server_methods[] = {
 	ZEND_ME(Server, __construct, arginfo_sb_Server_construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(Server, onEvent, arginfo_sb_Server_onEvent, ZEND_ACC_PUBLIC)
 	ZEND_ME(Server, loop, arginfo_sb_Server_loop, ZEND_ACC_PUBLIC)
-	ZEND_ME(Server, events, arginfo_sb_Event_data, ZEND_ACC_PRIVATE)
 	ZEND_ME(Server, close, arginfo_sb_Event_data, ZEND_ACC_PUBLIC)
 	PHP_FE_END
 };
@@ -555,6 +638,7 @@ static const zend_function_entry sb_internal_functions[] = {
 	PHP_FE(__st_server_poll_internal, arginfo_sb_server_poll_internal)
 	PHP_FE(__st_server_is_closed, arginfo_sb_server_is_closed_internal)
 	PHP_FE(__st_server_dispatch_event, arginfo_sb_server_dispatch_internal)
+	PHP_FE(__st_server_loop_executor, arginfo_sb_server_loop_executor)
 	PHP_FE_END
 };
 

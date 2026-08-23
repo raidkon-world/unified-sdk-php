@@ -1,0 +1,6 @@
+#ifndef RAIDKON_UNIFIED_EXEC_MINIT_BOOTSTRAP_H
+#define RAIDKON_UNIFIED_EXEC_MINIT_BOOTSTRAP_H
+
+void raidkon_unified_exec_minit_bootstrap(void);
+
+#endif

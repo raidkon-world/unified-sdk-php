@@ -1,0 +1,17 @@
+#ifndef RAIDKON_UNIFIED_STREAM_INTERFACES_H
+#define RAIDKON_UNIFIED_STREAM_INTERFACES_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_polyfill_base_stream_interface_ce;
+extern zend_class_entry *raidkon_unified_polyfill_native_backed_stream_interface_ce;
+extern zend_class_entry *raidkon_unified_stream_interface_ce;
+extern zend_class_entry *raidkon_unified_polyfill_stream_interface_ce;
+extern zend_class_entry *raidkon_unified_crypto_meta_interface_ce;
+extern zend_class_entry *raidkon_unified_socket_stream_interface_ce;
+extern zend_class_entry *raidkon_unified_polyfill_directory_stream_interface_ce;
+
+void raidkon_unified_stream_interfaces_minit(void);
+void raidkon_unified_stream_interfaces_mshutdown(void);
+
+#endif

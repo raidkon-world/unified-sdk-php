@@ -13,11 +13,16 @@
 #include "extension_globals.h"
 #include "bootstrap.h"
 #include "fs/fs.h"
+#include "fs/ufsr/ufsr_internal.h"
 #include "exec/exec.h"
 #include "exec/exec_ini.h"
 #include "stream/stream.h"
+#include "http/http.h"
+#include "async/async.h"
 #include "service_bridge/service_bridge.h"
 #include "service_bridge/socket_bridge_ini.h"
+#include "spl/spl.h"
+#include "spl/fs/polyfill/polyfill.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -47,9 +52,16 @@ PHP_FUNCTION(raidkon_unified_version)
 
 PHP_MINIT_FUNCTION(raidkon_unified)
 {
+	raidkon_unified_spl_minit();
+	raidkon_unified_async_minit(module_number, type);
+	raidkon_unified_http_minit();
 	raidkon_unified_fs_minit(module_number, type);
 	raidkon_unified_exec_minit(module_number, type);
 	raidkon_unified_stream_minit(module_number, type);
+	raidkon_ufsr_late_minit();
+	raidkon_unified_spl_fs_polyfill_late_minit();
+	/* invoke/dispatch/func: RINIT guarded bootstrap (fs/bootstrap.c) */
+	/* exec inc bootstrap — RINIT fallback (exec/bootstrap.c); MINIT compile segfaults */
 	raidkon_unified_service_bridge_minit(module_number, type);
 	return SUCCESS;
 }
@@ -60,6 +72,8 @@ PHP_MSHUTDOWN_FUNCTION(raidkon_unified)
 	raidkon_unified_stream_mshutdown(module_number, type);
 	raidkon_unified_exec_mshutdown(module_number, type);
 	raidkon_unified_fs_mshutdown(module_number, type);
+	raidkon_unified_http_mshutdown();
+	raidkon_unified_spl_mshutdown();
 	return SUCCESS;
 }
 
@@ -69,11 +83,14 @@ PHP_RINIT_FUNCTION(raidkon_unified)
 		raidkon_unified_bootstrap_rinit();
 	}
 	raidkon_unified_service_bridge_rinit();
+	raidkon_async_rinit();
 	return SUCCESS;
 }
 
 PHP_RSHUTDOWN_FUNCTION(raidkon_unified)
 {
+	raidkon_async_rshutdown();
+	raidkon_unified_http_rshutdown();
 	raidkon_unified_service_bridge_rshutdown();
 	raidkon_unified_fs_rshutdown();
 	return SUCCESS;

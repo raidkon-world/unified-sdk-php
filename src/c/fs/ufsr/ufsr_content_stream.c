@@ -1,0 +1,330 @@
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include "ufsr_internal.h"
+#include "../../stream/stream_interfaces.h"
+#include "Zend/zend_exceptions.h"
+#include "Zend/zend_smart_str.h"
+#include <string.h>
+
+zend_class_entry *raidkon_ufsr_content_stream_ce;
+
+static zend_object_handlers raidkon_ufsr_content_stream_handlers;
+
+static inline raidkon_ufsr_content_stream_object *raidkon_ufsr_content_stream_from_obj(zend_object *obj)
+{
+	return (raidkon_ufsr_content_stream_object *) ((char *) obj - XtOffsetOf(raidkon_ufsr_content_stream_object, std));
+}
+
+static void raidkon_ufsr_content_stream_free_obj(zend_object *obj)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(obj);
+
+	if (s->mode) {
+		zend_string_release(s->mode);
+	}
+	if (s->uri) {
+		zend_string_release(s->uri);
+	}
+	if (s->write_buffer) {
+		zend_string_release(s->write_buffer);
+	}
+	if (s->backing_cache) {
+		zend_string_release(s->backing_cache);
+	}
+	zval_ptr_dtor(&s->read_range);
+	zval_ptr_dtor(&s->persist);
+	zval_ptr_dtor(&s->persist_append);
+	zend_object_std_dtor(obj);
+}
+
+static zend_object *raidkon_ufsr_content_stream_create_obj(zend_class_entry *ce)
+{
+	raidkon_ufsr_content_stream_object *s;
+
+	s = ecalloc(1, sizeof(*s));
+	zend_object_std_init(&s->std, ce);
+	object_properties_init(&s->std, ce);
+	ZVAL_UNDEF(&s->read_range);
+	ZVAL_UNDEF(&s->persist);
+	ZVAL_UNDEF(&s->persist_append);
+	s->std.handlers = &raidkon_ufsr_content_stream_handlers;
+
+	return &s->std;
+}
+
+static bool raidkon_ufsr_mode_is_readonly(zend_string *mode)
+{
+	return !strstr(ZSTR_VAL(mode), "+")
+		&& !strstr(ZSTR_VAL(mode), "w")
+		&& !strstr(ZSTR_VAL(mode), "a")
+		&& !strstr(ZSTR_VAL(mode), "x");
+}
+
+static bool raidkon_ufsr_mode_truncates(zend_string *mode)
+{
+	return strstr(ZSTR_VAL(mode), "w") != NULL && strstr(ZSTR_VAL(mode), "a") == NULL;
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_isReadOnlyMode, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, isReadOnlyMode)
+{
+	zend_string *mode;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(mode)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_BOOL(raidkon_ufsr_mode_is_readonly(mode));
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_modeTruncatesOnOpen, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, modeTruncatesOnOpen)
+{
+	zend_string *mode;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(mode)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_BOOL(raidkon_ufsr_mode_truncates(mode));
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_read, 0, 1, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, length, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, read)
+{
+	zend_long length;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+	zval args[2], ret;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(length)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (s->closed || s->position >= s->size) {
+		RETURN_EMPTY_STRING();
+	}
+	if (length <= 0) {
+		length = s->size - s->position;
+	}
+	if (s->backing_cache) {
+		size_t take = (size_t) length;
+		if (s->position + (int) take > s->size) {
+			take = s->size - s->position;
+		}
+		RETURN_STRINGL(ZSTR_VAL(s->backing_cache) + s->position, take);
+	}
+	if (Z_TYPE(s->read_range) == IS_UNDEF) {
+		RETURN_EMPTY_STRING();
+	}
+	ZVAL_LONG(&args[0], s->position);
+	ZVAL_LONG(&args[1], length);
+	call_user_function(CG(function_table), &s->read_range, NULL, &ret, 2, args);
+	if (Z_TYPE(ret) == IS_STRING) {
+		s->position += (int) ZSTR_LEN(Z_STR(ret));
+		RETURN_STR(Z_STR(ret));
+	}
+	zval_ptr_dtor(&ret);
+	RETURN_EMPTY_STRING();
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_write, 0, 1, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, data, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, write)
+{
+	zend_string *data;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(data)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (s->closed) {
+		RETURN_LONG(0);
+	}
+	if (Z_TYPE(s->persist) == IS_UNDEF) {
+		RETURN_LONG(0);
+	}
+	if (!s->write_buffer) {
+		s->write_buffer = ZSTR_EMPTY_ALLOC();
+	}
+	{
+		smart_str buf = {0};
+		size_t head_len = (size_t) s->position;
+		size_t tail_start = (size_t) s->position + ZSTR_LEN(data);
+
+		if (head_len > ZSTR_LEN(s->write_buffer)) {
+			head_len = ZSTR_LEN(s->write_buffer);
+		}
+		smart_str_appendl(&buf, ZSTR_VAL(s->write_buffer), head_len);
+		smart_str_appendl(&buf, ZSTR_VAL(data), ZSTR_LEN(data));
+		if (tail_start < ZSTR_LEN(s->write_buffer)) {
+			smart_str_appendl(&buf, ZSTR_VAL(s->write_buffer) + tail_start, ZSTR_LEN(s->write_buffer) - tail_start);
+		}
+		smart_str_0(&buf);
+		if (s->write_buffer) {
+			zend_string_release(s->write_buffer);
+		}
+		s->write_buffer = buf.s ? buf.s : ZSTR_EMPTY_ALLOC();
+		s->size = (int) ZSTR_LEN(s->write_buffer);
+		s->position += (int) ZSTR_LEN(data);
+	}
+	{
+		zval arg, ret;
+
+		ZVAL_STR_COPY(&arg, s->write_buffer);
+		call_user_function(CG(function_table), &s->persist, NULL, &ret, 1, &arg);
+		zval_ptr_dtor(&arg);
+		if (Z_TYPE(ret) == IS_FALSE) {
+			zval_ptr_dtor(&ret);
+			RETURN_LONG(0);
+		}
+		zval_ptr_dtor(&ret);
+	}
+	RETURN_LONG((zend_long) ZSTR_LEN(data));
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, eof)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(s->closed || s->position >= s->size);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, tell)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->position);
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_seek, 0, 2, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, offset, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, whence, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, seek)
+{
+	zend_long offset, whence;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(offset)
+		Z_PARAM_LONG(whence)
+	ZEND_PARSE_PARAMETERS_END();
+
+	switch (whence) {
+		case SEEK_CUR:
+			s->position += (int) offset;
+			break;
+		case SEEK_END:
+			s->position = s->size + (int) offset;
+			break;
+		default:
+			s->position = (int) offset;
+			break;
+	}
+	if (s->position < 0) {
+		s->position = 0;
+	}
+	RETURN_LONG(s->position);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, close)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	s->closed = 1;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getMode)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	if (!s->mode) {
+		RETURN_EMPTY_STRING();
+	}
+	RETURN_STR_COPY(s->mode);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getUri)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	if (!s->uri) {
+		RETURN_NULL();
+	}
+	RETURN_STR_COPY(s->uri);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isReadable)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	if (!s->mode) {
+		RETURN_FALSE;
+	}
+	RETURN_BOOL(strchr(ZSTR_VAL(s->mode), 'r') != NULL || strchr(ZSTR_VAL(s->mode), '+') != NULL);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isWritable)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(Z_TYPE(s->persist) != IS_UNDEF || Z_TYPE(s->persist_append) != IS_UNDEF);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isSeekable)
+{
+	RETURN_TRUE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, flush)
+{
+}
+
+static const zend_function_entry raidkon_ufsr_content_stream_methods[] = {
+	ZEND_ME(raidkon_ufsr_content_stream, isReadOnlyMode, arginfo_raidkon_ufsr_cs_isReadOnlyMode, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	ZEND_ME(raidkon_ufsr_content_stream, modeTruncatesOnOpen, arginfo_raidkon_ufsr_cs_modeTruncatesOnOpen, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	ZEND_ME(raidkon_ufsr_content_stream, read, arginfo_raidkon_ufsr_cs_read, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, write, arginfo_raidkon_ufsr_cs_write, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, eof, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, tell, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, seek, arginfo_raidkon_ufsr_cs_seek, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, close, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getMode, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getUri, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isReadable, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isWritable, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isSeekable, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, flush, NULL, ZEND_ACC_PUBLIC)
+	ZEND_FE_END
+};
+
+void raidkon_ufsr_register_content_stream_class(void)
+{
+	zend_class_entry ce;
+
+	raidkon_ufsr_content_stream_handlers = *zend_get_std_object_handlers();
+	raidkon_ufsr_content_stream_handlers.offset = XtOffsetOf(raidkon_ufsr_content_stream_object, std);
+	raidkon_ufsr_content_stream_handlers.free_obj = raidkon_ufsr_content_stream_free_obj;
+
+	INIT_CLASS_ENTRY(ce, RAIDKON_UFSR_NS "ContentStream", raidkon_ufsr_content_stream_methods);
+	raidkon_ufsr_content_stream_ce = zend_register_internal_class_with_flags(&ce, NULL, ZEND_ACC_FINAL);
+	raidkon_ufsr_content_stream_ce->create_object = raidkon_ufsr_content_stream_create_obj;
+	if (raidkon_unified_stream_interface_ce) {
+		zend_class_implements(raidkon_ufsr_content_stream_ce, 1, raidkon_unified_stream_interface_ce);
+	}
+}

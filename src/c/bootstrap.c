@@ -173,20 +173,6 @@ void raidkon_unified_bootstrap_spl_classes(void)
 	}
 
 	if (zend_hash_str_exists(
-			EG(class_table),
-			"raidkon\\unified\\polyfill\\stream\\enums\\streamtype",
-			sizeof("raidkon\\unified\\polyfill\\stream\\enums\\streamtype") - 1
-		)
-		|| zend_hash_str_exists(
-			EG(class_table),
-			"raidkon\\unified\\stream\\enums\\lockoperation",
-			sizeof("raidkon\\unified\\stream\\enums\\lockoperation") - 1
-		)) {
-		raidkon_unified_spl_bootstrapped = 1;
-		return;
-	}
-
-	if (zend_hash_str_exists(
 		EG(class_table),
 		"raidkon\\unified\\exec\\executeregistry",
 		sizeof("raidkon\\unified\\exec\\executeregistry") - 1

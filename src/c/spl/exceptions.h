@@ -1,0 +1,14 @@
+#ifndef RAIDKON_UNIFIED_SPL_EXCEPTIONS_H
+#define RAIDKON_UNIFIED_SPL_EXCEPTIONS_H
+
+#include "php.h"
+
+void raidkon_unified_spl_exceptions_minit(void);
+void raidkon_unified_spl_exceptions_mshutdown(void);
+
+extern zend_class_entry *raidkon_unified_exceptions_exception_ce;
+extern zend_class_entry *raidkon_unified_exceptions_runtime_exception_ce;
+extern zend_class_entry *raidkon_unified_exceptions_fs_exception_ce;
+extern zend_class_entry *raidkon_unified_exceptions_exec_exception_ce;
+
+#endif

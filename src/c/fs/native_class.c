@@ -16,6 +16,7 @@
 #include "internal.h"
 #include "api.h"
 #include "native.h"
+#include "registry_files_init.h"
 
 #include <string.h>
 
@@ -1690,41 +1691,14 @@ PHP_METHOD(raidkon_native_fs, stopBuffering)
 PHP_METHOD(raidkon_native_fs, initRegistryFiles)
 {
 	zval *registry_zv;
-	zend_class_entry *init_ce;
-	zend_string *init_class;
-	zend_string *apply_method;
-	zval params[2];
-	zval ret;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_OBJECT(registry_zv)
 	ZEND_PARSE_PARAMETERS_END();
 
-	init_class = zend_string_init("raidkon\\unified\\fs\\RegistryFilesInit", sizeof("raidkon\\unified\\fs\\RegistryFilesInit") - 1, 0);
-	init_ce = zend_lookup_class(init_class);
-	zend_string_release(init_class);
-	if (!init_ce) {
-		zend_throw_error(NULL, "raidkon\\unified\\fs\\RegistryFilesInit is not available");
+	if (raidkon_fs_registry_files_init_apply(Z_OBJ_P(ZEND_THIS), registry_zv) == FAILURE) {
 		RETURN_THROWS();
 	}
-
-	ZVAL_OBJ_COPY(&params[0], Z_OBJ_P(ZEND_THIS));
-	ZVAL_COPY(&params[1], registry_zv);
-
-	apply_method = zend_string_init("apply", sizeof("apply") - 1, 0);
-	zend_function *apply_fn = (zend_function *) zend_hash_find_ptr(&init_ce->function_table, apply_method);
-	if (!apply_fn) {
-		zend_string_release(apply_method);
-		zval_ptr_dtor(&params[0]);
-		zval_ptr_dtor(&params[1]);
-		zend_throw_error(NULL, "raidkon\\unified\\fs\\RegistryFilesInit::apply is not available");
-		RETURN_THROWS();
-	}
-	zend_call_known_function(apply_fn, NULL, init_ce, &ret, 2, params, NULL);
-	zend_string_release(apply_method);
-	zval_ptr_dtor(&ret);
-	zval_ptr_dtor(&params[0]);
-	zval_ptr_dtor(&params[1]);
 }
 
 static const zend_function_entry raidkon_native_fs_methods[] = {

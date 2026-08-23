@@ -4,6 +4,8 @@
 #include "php.h"
 
 void raidkon_unified_async_minit(int module_number, int module_type);
+void raidkon_async_rinit(void);
+void raidkon_async_rshutdown(void);
 void sb_wire_rinit(void);
 void sb_wire_rshutdown(void);
 

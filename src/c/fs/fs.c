@@ -11,19 +11,28 @@
 #include "fs_ini.h"
 #include "internal.h"
 #include "api.h"
+#include "registry_files_init.h"
+#include "phar/phar_internal.h"
+#include "ufsr/ufsr_internal.h"
 
 void raidkon_unified_fs_minit(int module_number, int module_type)
 {
 	raidkon_unified_fs_php_ini(module_number, module_type);
 	raidkon_fs_alias_minit();
 	raidkon_fs_registry_minit();
+	raidkon_ufsr_minit();
+	raidkon_ufsr_attach_fs_interface();
+	raidkon_phar_minit();
 	raidkon_fs_native_minit();
+	raidkon_fs_registry_files_init_register_functions();
 	raidkon_fs_binding_register_functions();
 	raidkon_unified_file_register_functions();
 }
 
 void raidkon_unified_fs_mshutdown(int module_number, int module_type)
 {
+	raidkon_phar_mshutdown();
+	raidkon_ufsr_mshutdown();
 	raidkon_unified_file_write_policy_mshutdown();
 	raidkon_fs_registry_mshutdown();
 	raidkon_fs_native_mshutdown();

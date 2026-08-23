@@ -9,4 +9,7 @@ void raidkon_unified_exec_minit(int module_number, int module_type);
 /* Деинициализация exec-подсистемы: восстановление оригинальных handler'ов PHP. */
 void raidkon_unified_exec_mshutdown(int module_number, int module_type);
 
+/* Загрузка exec inc-модулей после stream (ResourceStream для polyfill). */
+void raidkon_unified_exec_minit_bootstrap(void);
+
 #endif

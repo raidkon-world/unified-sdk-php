@@ -12,11 +12,13 @@
 #include "php.h"
 #include "stream.h"
 #include "stream_internal.h"
+#include "stream_classes.h"
 
 void raidkon_unified_stream_minit(int module_number, int module_type)
 {
 	(void) module_number;
 	(void) module_type;
+	raidkon_unified_stream_classes_minit();
 	raidkon_unified_stream_register_functions(module_number);
 	raidkon_unified_stream_override_minit();
 }
@@ -26,4 +28,5 @@ void raidkon_unified_stream_mshutdown(int module_number, int module_type)
 	(void) module_number;
 	(void) module_type;
 	raidkon_unified_stream_override_mshutdown();
+	raidkon_unified_stream_classes_mshutdown();
 }
