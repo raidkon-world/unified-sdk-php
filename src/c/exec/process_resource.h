@@ -18,6 +18,10 @@ zend_object *raidkon_unified_process_resource_get_handler(zval *value);
 
 void raidkon_unified_process_resource_mark_closed(zval *value);
 
+void raidkon_unified_process_resource_mark_orphan_retained(zval *value);
+
+void raidkon_unified_process_resource_clear_handler(zval *value);
+
 void raidkon_unified_process_resource_destroy(zval *value);
 
 void raidkon_unified_process_resource_release_handler(zend_object *handler);

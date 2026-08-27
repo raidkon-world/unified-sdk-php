@@ -12,4 +12,6 @@ void raidkon_unified_exec_polyfill_aux_minit(void);
 void raidkon_unified_exec_polyfill_aux_rshutdown(void);
 void raidkon_unified_exec_polyfill_aux_mshutdown(void);
 
+void raidkon_unified_exec_orphan_hooks_only(zend_object *process);
+
 #endif

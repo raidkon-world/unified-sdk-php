@@ -1011,9 +1011,13 @@ static const zend_function_entry raidkon_exec_popen_registry_methods[] = {
 
 /* --- ProcPipeOrphanRegistry --- */
 
-static void raidkon_exec_finalize_orphaned_process(zend_object *process)
+void raidkon_unified_exec_orphan_hooks_only(zend_object *process)
 {
 	zend_function *orphan_hook_fn;
+
+	if (!process) {
+		return;
+	}
 
 	if (raidkon_exec_orphan_release_hook_iface_ce
 		&& instanceof_function(process->ce, raidkon_exec_orphan_release_hook_iface_ce)
@@ -1031,6 +1035,11 @@ static void raidkon_exec_finalize_orphaned_process(zend_object *process)
 			);
 		}
 	}
+}
+
+static void raidkon_exec_finalize_orphaned_process(zend_object *process)
+{
+	raidkon_unified_exec_orphan_hooks_only(process);
 
 	{
 		zval args[1], ret;
@@ -1088,7 +1097,7 @@ PHP_METHOD(ProcPipeOrphanRegistry, retain)
 	} ZEND_HASH_FOREACH_END();
 
 	if (zend_hash_num_elements(Z_ARRVAL(open)) == 0) {
-		raidkon_exec_finalize_orphaned_process(process);
+		raidkon_unified_exec_orphan_hooks_only(process);
 		zval_ptr_dtor(&open);
 		return;
 	}

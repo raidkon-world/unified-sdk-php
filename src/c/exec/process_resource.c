@@ -19,6 +19,7 @@
 typedef struct {
 	zend_object *handler;
 	zend_bool closed;
+	zend_bool orphan_retained;
 } raidkon_unified_process_resource_data;
 
 static int le_raidkon_unified_process;
@@ -251,6 +252,28 @@ void raidkon_unified_process_resource_mark_closed(zval *value)
 	}
 
 	data->closed = 1;
+}
+
+void raidkon_unified_process_resource_mark_orphan_retained(zval *value)
+{
+	raidkon_unified_process_resource_data *data = raidkon_unified_process_resource_data_from(value);
+
+	if (!data) {
+		return;
+	}
+
+	data->orphan_retained = 1;
+}
+
+void raidkon_unified_process_resource_clear_handler(zval *value)
+{
+	raidkon_unified_process_resource_data *data = raidkon_unified_process_resource_data_from(value);
+
+	if (!data) {
+		return;
+	}
+
+	data->handler = NULL;
 }
 
 void raidkon_unified_process_resource_destroy(zval *value)
