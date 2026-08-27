@@ -40,8 +40,6 @@ void raidkon_ufsr_directory_header_free(raidkon_ufsr_directory_header_t *hdr)
 	}
 }
 
-typedef void (*raidkon_ufsr_child_consumer_fn)(raidkon_ufsr_child_record_t *child, void *ctx);
-
 struct raidkon_ufsr_find_child_ctx {
 	zend_string *name;
 	raidkon_ufsr_child_record_t found;
@@ -60,7 +58,7 @@ static void raidkon_ufsr_find_child_consumer(raidkon_ufsr_child_record_t *child,
 	}
 }
 
-static void raidkon_ufsr_directory_each_child(
+void raidkon_ufsr_directory_each_child(
 	raidkon_ufsr_image_object *img, const raidkon_ufsr_clusters_t *clusters,
 	uint64_t parent_page_offset, raidkon_ufsr_child_consumer_fn consumer, void *ctx
 )
@@ -90,7 +88,7 @@ static void raidkon_ufsr_directory_each_child(
 		offset = region_start;
 		first = 0;
 
-		while (offset < content_end && offset < (int) end_offset) {
+		while (offset < content_end && (uint64_t) offset < end_offset) {
 			raidkon_ufsr_child_record_t child;
 
 			if (content_end - offset < 37) {
@@ -116,12 +114,46 @@ static void raidkon_ufsr_directory_each_child(
 				offset += step;
 			}
 		}
-		if (page.next_offset == 0 || offset >= (int) end_offset) {
+		if (page.next_offset == 0 || (uint64_t) offset >= end_offset) {
 			break;
 		}
 		page_cursor = page.next_offset;
 	}
 	raidkon_ufsr_directory_header_free(&header);
+}
+
+struct raidkon_ufsr_list_active_names_ctx {
+	zval *names;
+};
+
+static void raidkon_ufsr_list_active_names_consumer(raidkon_ufsr_child_record_t *child, void *raw_ctx)
+{
+	struct raidkon_ufsr_list_active_names_ctx *ctx = (struct raidkon_ufsr_list_active_names_ctx *) raw_ctx;
+
+	if (child->deleted || ZSTR_LEN(child->name) == 0) {
+		return;
+	}
+
+	add_next_index_str(ctx->names, zend_string_copy(child->name));
+}
+
+void raidkon_ufsr_directory_list_active_child_names(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t dir_page_offset,
+	zval *return_value
+)
+{
+	struct raidkon_ufsr_list_active_names_ctx ctx;
+
+	if (!img || !clusters || !return_value || Z_TYPE_P(return_value) != IS_ARRAY) {
+		return;
+	}
+
+	ctx.names = return_value;
+	raidkon_ufsr_directory_each_child(
+		img, clusters, dir_page_offset, raidkon_ufsr_list_active_names_consumer, &ctx
+	);
 }
 
 bool raidkon_ufsr_directory_find_child(
@@ -226,7 +258,7 @@ static bool raidkon_ufsr_resolved_from_child(
 
 static bool raidkon_ufsr_resolve_tree(
 	raidkon_ufsr_image_object *img,
-	const raidkon_ufsr_superblock_t *superblock,
+	raidkon_ufsr_superblock_t *superblock,
 	const raidkon_ufsr_clusters_t *clusters,
 	zend_string *internal_path,
 	raidkon_ufsr_resolved_entry_t *out
@@ -283,6 +315,91 @@ static bool raidkon_ufsr_resolve_tree(
 	return 0;
 }
 
+static bool raidkon_ufsr_resolve_hydrate_from_index(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_index_record_t *record,
+	raidkon_ufsr_resolved_entry_t *out
+)
+{
+	uint64_t child_offset = record->parent_offset + record->inner_parent_offset;
+	raidkon_ufsr_child_record_t child;
+	zend_string *base;
+
+	if (!raidkon_ufsr_child_read(img, clusters, (int) child_offset, &child)) {
+		return 0;
+	}
+	if (child.deleted) {
+		raidkon_ufsr_child_record_free(&child);
+
+		return 0;
+	}
+	base = raidkon_ufsr_internal_path_basename(record->path);
+	if (!zend_string_equals(base, child.name)) {
+		zend_string_release(base);
+		raidkon_ufsr_child_record_free(&child);
+
+		return 0;
+	}
+	zend_string_release(base);
+	raidkon_ufsr_resolved_from_child(record->path, &child, record->parent_offset, out);
+	raidkon_ufsr_child_record_free(&child);
+
+	return 1;
+}
+
+static bool raidkon_ufsr_resolve_via_index(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *superblock,
+	const raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	raidkon_ufsr_resolved_entry_t *out
+)
+{
+	raidkon_ufsr_index_header_t header;
+	uint64_t record_offset;
+	raidkon_ufsr_index_record_t record;
+	uint64_t hash;
+
+	if (!raidkon_ufsr_index_read_header(img, clusters, superblock->index_page_offset, &header)) {
+		return 0;
+	}
+	hash = raidkon_ufsr_path_hash(internal_path, header.path_hash_seed);
+	if (!raidkon_ufsr_index_find_record_offset(img, clusters, superblock->index_page_offset, hash, &record_offset)) {
+		return 0;
+	}
+	if (!raidkon_ufsr_index_read_record(img, record_offset, &record)) {
+		return 0;
+	}
+	if (!zend_string_equals(record.path, internal_path) || record.hash != hash) {
+		raidkon_ufsr_index_record_free(&record);
+
+		return 0;
+	}
+	if (!raidkon_ufsr_resolve_hydrate_from_index(img, clusters, &record, out)) {
+		raidkon_ufsr_index_record_free(&record);
+
+		return 0;
+	}
+	raidkon_ufsr_index_record_free(&record);
+
+	return 1;
+}
+
+static void raidkon_ufsr_path_invalidate_index(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *superblock,
+	bool *index_trusted,
+	bool allow_write
+)
+{
+	*index_trusted = 0;
+	if (allow_write && superblock->index_page_offset != 0) {
+		superblock->index_page_offset = 0;
+		raidkon_ufsr_superblock_write(img, superblock);
+	}
+}
+
 void raidkon_ufsr_resolved_entry_free(raidkon_ufsr_resolved_entry_t *entry)
 {
 	if (!entry) {
@@ -300,7 +417,7 @@ void raidkon_ufsr_resolved_entry_free(raidkon_ufsr_resolved_entry_t *entry)
 
 bool raidkon_ufsr_path_resolve(
 	raidkon_ufsr_image_object *img,
-	const raidkon_ufsr_superblock_t *superblock,
+	raidkon_ufsr_superblock_t *superblock,
 	const raidkon_ufsr_clusters_t *clusters,
 	zend_string *internal_path,
 	bool *index_trusted,
@@ -310,8 +427,6 @@ bool raidkon_ufsr_path_resolve(
 {
 	zend_string *norm;
 
-	(void) index_trusted;
-	(void) allow_write;
 	norm = raidkon_ufsr_internal_path_norm(internal_path);
 	if (ZSTR_LEN(norm) == 0) {
 		time_t now = time(NULL);
@@ -331,6 +446,20 @@ bool raidkon_ufsr_path_resolve(
 		zend_string_release(norm);
 
 		return 1;
+	}
+
+	if (index_trusted && *index_trusted && superblock->index_page_offset != 0) {
+		if (raidkon_ufsr_resolve_via_index(img, superblock, clusters, norm, out)) {
+			zend_string_release(norm);
+			if (out->type == RAIDKON_UFSR_CHILD_TYPE_SYMLINK && !out->symlink_target) {
+				out->symlink_target = raidkon_ufsr_payload_read(
+					img, clusters, out->content_offset, (int) out->size
+				);
+			}
+
+			return 1;
+		}
+		raidkon_ufsr_path_invalidate_index(img, superblock, index_trusted, allow_write);
 	}
 
 	if (!raidkon_ufsr_resolve_tree(img, superblock, clusters, norm, out)) {

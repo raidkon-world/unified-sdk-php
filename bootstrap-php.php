@@ -2,13 +2,21 @@
 declare(strict_types=1);
 
 /**
- * PHP bootstrap для raidkon\unified API.
- * Регистрирует polyfill из src/inc/ до того, как composer сможет подхватить IDE-stubs.
- * Подключается через composer autoload files (до PSR-4).
+ * PHP bootstrap для raidkon\unified API (userland / composer).
+ *
+ * Runtime: требуется ext-raidkon_unified (.so-only; reference/php-inc не загружается расширением).
+ * Dev-only fallback: RAIDKON_UNIFIED_INC → каталог reference/php-inc (без собранного .so).
  */
 (function (): void {
 	if (raidkon_unified_runtime_ready()) {
 		return;
+	}
+
+	if (\extension_loaded('raidkon_unified')) {
+		throw new \RuntimeException(
+			'raidkon\\unified: ext-raidkon_unified загружен, но async polyfill недоступен '
+			. '(проверьте сборку расширения; legacy RINIT — RAIDKON_UNIFIED_INC_LEGACY=1)',
+		);
 	}
 
 	if (raidkon_unified_is_stub_promise()) {
@@ -22,7 +30,8 @@ declare(strict_types=1);
 	if ($prefix === null) {
 		throw new \RuntimeException(
 			'raidkon\\unified polyfill не найден: установите ext-raidkon_unified '
-			. 'или задайте RAIDKON_UNIFIED_INC с каталогом, содержащим polyfill/async/await.inc',
+			. 'или задайте RAIDKON_UNIFIED_INC с каталогом reference/php-inc '
+			. '(dev-only; должен содержать polyfill/async/await.inc)',
 		);
 	}
 
@@ -92,12 +101,7 @@ function raidkon_unified_bootstrap_resolve_inc_prefix(): ?string
 		$candidates[] = rtrim($envInc, '/\\') . '/';
 	}
 
-	$candidates[] = __DIR__ . '/src/inc/';
-
-	$extDir = ini_get('extension_dir');
-	if (is_string($extDir) && $extDir !== '' && !\extension_loaded('raidkon_unified')) {
-		$candidates[] = rtrim($extDir, '/\\') . '/';
-	}
+	$candidates[] = __DIR__ . '/reference/php-inc/';
 
 	foreach ($candidates as $prefix) {
 		if (is_file($prefix . 'polyfill/async/await.inc')) {

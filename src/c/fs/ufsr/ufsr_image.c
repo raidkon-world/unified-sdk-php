@@ -4,9 +4,11 @@
 
 #include "ufsr_internal.h"
 #include "main/php_streams.h"
+#include "main/php_network.h"
 #include "ext/standard/php_filestat.h"
 #include "Zend/zend_exceptions.h"
 #include <string.h>
+#include <unistd.h>
 
 zend_class_entry *raidkon_ufsr_image_ce;
 
@@ -58,8 +60,72 @@ void raidkon_ufsr_image_close(raidkon_ufsr_image_object *img)
 	if (!img || !img->stream) {
 		return;
 	}
-	php_stream_close(img->stream);
+	if (zend_is_executing()) {
+		raidkon_ufsr_image_sync(img);
+		php_stream_close(img->stream);
+	}
 	img->stream = NULL;
+}
+
+static bool raidkon_ufsr_image_fd(raidkon_ufsr_image_object *img, int *out_fd)
+{
+	php_socket_t fd;
+
+	if (!img || !img->stream || !out_fd) {
+		return 0;
+	}
+	if (php_stream_cast(img->stream, PHP_STREAM_AS_FD, (void **) &fd, 0) != SUCCESS) {
+		return 0;
+	}
+	*out_fd = (int) fd;
+
+	return 1;
+}
+
+static bool raidkon_ufsr_image_write_fd(
+	raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len
+)
+{
+	int fd;
+	size_t pos = 0;
+
+	if (!raidkon_ufsr_image_fd(img, &fd)) {
+		return 0;
+	}
+	php_stream_flush(img->stream);
+	while (pos < len) {
+		ssize_t n = pwrite(fd, bytes + pos, len - pos, (off_t) offset + (off_t) pos);
+
+		if (n <= 0) {
+			return 0;
+		}
+		pos += (size_t) n;
+	}
+
+	return 1;
+}
+
+static size_t raidkon_ufsr_image_read_fd(
+	raidkon_ufsr_image_object *img, int offset, char *buf, size_t len
+)
+{
+	int fd;
+	size_t pos = 0;
+
+	if (!raidkon_ufsr_image_fd(img, &fd)) {
+		return 0;
+	}
+	php_stream_flush(img->stream);
+	while (pos < len) {
+		ssize_t n = pread(fd, buf + pos, len - pos, (off_t) offset + (off_t) pos);
+
+		if (n <= 0) {
+			break;
+		}
+		pos += (size_t) n;
+	}
+
+	return pos;
 }
 
 zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset, int length)
@@ -71,12 +137,18 @@ zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset,
 	if (!img || !img->stream || length <= 0) {
 		return ZSTR_EMPTY_ALLOC();
 	}
-	if (php_stream_seek(img->stream, (zend_off_t) offset, SEEK_SET) != 0) {
-		return ZSTR_EMPTY_ALLOC();
-	}
 	if (length > (int) sizeof(buf)) {
 		zend_string *out = zend_string_alloc(length, 0);
-		got = php_stream_read(img->stream, ZSTR_VAL(out), length);
+
+		got = raidkon_ufsr_image_read_fd(img, offset, ZSTR_VAL(out), (size_t) length);
+		if (got == 0) {
+			if (php_stream_seek(img->stream, (zend_off_t) offset, SEEK_SET) != 0) {
+				zend_string_release(out);
+
+				return ZSTR_EMPTY_ALLOC();
+			}
+			got = php_stream_read(img->stream, ZSTR_VAL(out), length);
+		}
 		if (got == 0) {
 			zend_string_release(out);
 
@@ -88,7 +160,13 @@ zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset,
 		return out;
 	}
 	to_read = (size_t) length;
-	got = php_stream_read(img->stream, buf, to_read);
+	got = raidkon_ufsr_image_read_fd(img, offset, buf, to_read);
+	if (got == 0) {
+		if (php_stream_seek(img->stream, (zend_off_t) offset, SEEK_SET) != 0) {
+			return ZSTR_EMPTY_ALLOC();
+		}
+		got = php_stream_read(img->stream, buf, to_read);
+	}
 	if (got == 0) {
 		return ZSTR_EMPTY_ALLOC();
 	}
@@ -105,6 +183,9 @@ bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const 
 
 		return 0;
 	}
+	if (raidkon_ufsr_image_write_fd(img, offset, bytes, len)) {
+		return 1;
+	}
 	if (php_stream_seek(img->stream, (zend_off_t) offset, SEEK_SET) != 0) {
 		return 0;
 	}
@@ -116,6 +197,11 @@ bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const 
 	}
 
 	return 1;
+}
+
+bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len)
+{
+	return raidkon_ufsr_image_write(img, offset, bytes, len);
 }
 
 int raidkon_ufsr_image_size(raidkon_ufsr_image_object *img)
@@ -160,8 +246,21 @@ bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size)
 
 void raidkon_ufsr_image_sync(raidkon_ufsr_image_object *img)
 {
-	if (img && img->stream) {
-		php_stream_flush(img->stream);
+	FILE *fp = NULL;
+	int fd;
+
+	if (!img || !img->stream) {
+		return;
+	}
+	if (php_stream_cast(img->stream, PHP_STREAM_AS_STDIO, &fp, 0) == SUCCESS && fp) {
+		fflush(fp);
+	}
+	php_stream_flush(img->stream);
+	if (php_stream_sync_supported(img->stream)) {
+		php_stream_sync(img->stream, 0);
+	}
+	if (raidkon_ufsr_image_fd(img, &fd)) {
+		fsync(fd);
 	}
 }
 
@@ -225,7 +324,11 @@ PHP_METHOD(raidkon_ufsr_image, __construct)
 	ZEND_PARSE_PARAMETERS_END();
 
 	img = raidkon_ufsr_image_from_obj(Z_OBJ_P(getThis()));
-	mode = writable ? "c+b" : "rb";
+	if (writable) {
+		mode = "c+b";
+	} else {
+		mode = "rb";
+	}
 	img->stream = php_stream_open_wrapper(ZSTR_VAL(path), mode, REPORT_ERRORS, NULL);
 	if (!img->stream) {
 		zend_throw_exception(zend_ce_exception, "cannot open UFSR image", 0);

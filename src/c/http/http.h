@@ -2,6 +2,7 @@
 #define RAIDKON_UNIFIED_HTTP_H
 
 #include "php.h"
+#include "../raidkon_php_compat.h"
 
 void raidkon_unified_http_minit(void);
 void raidkon_unified_http_mshutdown(void);

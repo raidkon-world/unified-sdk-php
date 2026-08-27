@@ -1,0 +1,39 @@
+#ifndef RAIDKON_UNIFIED_EXEC_HELPERS_H
+#define RAIDKON_UNIFIED_EXEC_HELPERS_H
+
+#include "php.h"
+#include "Zend/zend_API.h"
+#include "Zend/zend_enum.h"
+#include "Zend/zend_exceptions.h"
+#include "exec_enums.h"
+#include "exec_internal.h"
+
+zend_class_entry *raidkon_exec_lookup_class(const char *fqcn);
+
+zend_result raidkon_exec_call_static(
+	zend_class_entry *ce,
+	const char *method,
+	zval *args,
+	uint32_t num_args,
+	zval *return_value
+);
+
+zend_function *raidkon_exec_lookup_method(zend_class_entry *ce, const char *method);
+
+zend_result raidkon_exec_call_user(const char *fqfn, zval *args, uint32_t num_args, zval *return_value);
+
+zend_object *raidkon_exec_enum_case(zend_class_entry *ce, const char *case_name);
+
+zend_object *raidkon_exec_enum_case_long(zend_class_entry *ce, zend_long value);
+
+void raidkon_exec_throw(const char *exception_fqcn, const char *message);
+
+zend_class_entry *raidkon_exec_register_final_class(const char *fqcn, const zend_function_entry *methods);
+
+zend_class_entry *raidkon_exec_register_class(const char *fqcn, const zend_function_entry *methods);
+
+void raidkon_exec_copy_property(zend_object *obj, const char *name, zval *value);
+
+zval *raidkon_exec_read_property(zend_object *obj, const char *name);
+
+#endif

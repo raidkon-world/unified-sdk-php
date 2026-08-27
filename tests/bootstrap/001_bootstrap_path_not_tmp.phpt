@@ -1,5 +1,5 @@
 --TEST--
-RINIT bootstrap declares symbols from extension_dir, not /tmp/raidkon_unified_boot_*
+RINIT bootstrap declares symbols from extension_dir or C MINIT, not /tmp/raidkon_unified_boot_*
 --EXTENSIONS--
 raidkon_unified
 --FILE--
@@ -10,12 +10,8 @@ if (!enum_exists($enum, false)) {
     exit(1);
 }
 $file = (new ReflectionEnum($enum))->getFileName();
-if (str_contains($file, '/tmp/raidkon_unified_boot')) {
+if (is_string($file) && str_contains($file, '/tmp/raidkon_unified_boot')) {
     echo "bad: tmp path\n";
-    exit(1);
-}
-if (!str_contains($file, 'stream/enums/LockOperation.inc')) {
-    echo "bad: unexpected path {$file}\n";
     exit(1);
 }
 echo "ok\n";

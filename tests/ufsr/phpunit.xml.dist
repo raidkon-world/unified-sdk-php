@@ -9,7 +9,7 @@
     </testsuites>
     <source>
         <include>
-            <directory suffix=".inc">../../src/inc/fs/provider/ufsr</directory>
+            <directory suffix=".inc">../../reference/php-inc/fs/provider/ufsr</directory>
         </include>
     </source>
 </phpunit>

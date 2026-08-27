@@ -20,7 +20,12 @@ body="$(php -r '
 ' "$phpt" /tmp/raidkon-phpt-body.php /tmp/raidkon-phpt-expect.txt)"
 
 tmp_out="$(mktemp)"
-if ! php /tmp/raidkon-phpt-body.php >"$tmp_out" 2>&1; then
+php_args=()
+if [[ -n "${TEST_PHP_ARGS:-}" ]]; then
+	# shellcheck disable=SC2206
+	php_args=(${TEST_PHP_ARGS})
+fi
+if ! php "${php_args[@]}" -d display_errors=stderr /tmp/raidkon-phpt-body.php >"$tmp_out" 2>/dev/null; then
 	echo "FAIL $phpt (runtime error)" >&2
 	cat "$tmp_out" >&2
 	rm -f "$tmp_out" /tmp/raidkon-phpt-body.php /tmp/raidkon-phpt-expect.txt

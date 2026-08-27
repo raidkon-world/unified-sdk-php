@@ -33,6 +33,12 @@ static void raidkon_ufsr_content_stream_free_obj(zend_object *obj)
 	if (s->backing_cache) {
 		zend_string_release(s->backing_cache);
 	}
+	if (s->owner_path) {
+		zend_string_release(s->owner_path);
+	}
+	if (Z_TYPE(s->owner_fs) != IS_UNDEF) {
+		zval_ptr_dtor(&s->owner_fs);
+	}
 	zval_ptr_dtor(&s->read_range);
 	zval_ptr_dtor(&s->persist);
 	zval_ptr_dtor(&s->persist_append);
@@ -49,6 +55,8 @@ static zend_object *raidkon_ufsr_content_stream_create_obj(zend_class_entry *ce)
 	ZVAL_UNDEF(&s->read_range);
 	ZVAL_UNDEF(&s->persist);
 	ZVAL_UNDEF(&s->persist_append);
+	ZVAL_UNDEF(&s->owner_fs);
+	s->native_io = 0;
 	s->std.handlers = &raidkon_ufsr_content_stream_handlers;
 
 	return &s->std;

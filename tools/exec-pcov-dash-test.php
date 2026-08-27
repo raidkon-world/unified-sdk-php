@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 
-$incRoot = \dirname(__DIR__) . '/src/inc/';
-require $incRoot . 'exceptions/exceptions.inc';
-require $incRoot . 'exceptions/Rule.php';
+/**
+ * Pcov dash argv regression (reference/php-inc parser). Dev-only.
+ */
+$ref = \dirname(__DIR__) . '/reference/php-inc/';
+require $ref . 'exceptions/exceptions.inc';
+require $ref . 'exceptions/Rule.php';
 
 foreach ([
 	'exec/Option.inc',
@@ -22,7 +25,7 @@ foreach ([
 	'exec/parser/ParseCommandRegistry.inc',
 	'exec/parser/CommandTree.inc',
 ] as $file) {
-	require $incRoot . $file;
+	require $ref . $file;
 }
 
 use raidkon\unified\exec\parser\CommandTree;

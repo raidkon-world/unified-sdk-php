@@ -1,0 +1,15 @@
+#ifndef RAIDKON_UNIFIED_STREAM_ENTITY_DIRECTORY_H
+#define RAIDKON_UNIFIED_STREAM_ENTITY_DIRECTORY_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_entity_directory_stream_ce;
+
+void raidkon_unified_stream_entity_directory_minit(void);
+void raidkon_unified_stream_entity_directory_mshutdown(void);
+void raidkon_unified_stream_entity_directory_rinit(void);
+void raidkon_unified_stream_entity_directory_rshutdown(void);
+
+void raidkon_unified_entity_directory_stream_invalidate_for_path_change(zend_string *path);
+
+#endif

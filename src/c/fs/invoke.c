@@ -188,29 +188,24 @@ bool raidkon_fs_path_is_dir(const char *canonical)
 	zval args[1];
 	zval result;
 	zend_string *canonical_zs;
-	zend_string *mount;
-	zend_string *stream;
-	bool is_dir;
 
 	if (!canonical) {
 		return 0;
 	}
 
 	canonical_zs = zend_string_init(canonical, strlen(canonical), 0);
-	mount = raidkon_fs_resolve_mount_path(canonical_zs);
-	stream = raidkon_fs_resolve(mount);
-	zend_string_release(mount);
-	zend_string_release(canonical_zs);
-
-	ZVAL_STR(&args[0], stream);
-	if (!raidkon_unified_orig_call("is_dir", args, 1, &result)) {
+	ZVAL_STR(&args[0], canonical_zs);
+	if (!raidkon_fs_dispatch_intercept("is_dir", args, 1, &result)) {
 		zval_ptr_dtor(&args[0]);
 		return 0;
 	}
 	zval_ptr_dtor(&args[0]);
 
-	is_dir = Z_TYPE(result) == IS_TRUE;
+	if (Z_TYPE(result) == IS_TRUE) {
+		zval_ptr_dtor(&result);
+		return 1;
+	}
 	zval_ptr_dtor(&result);
 
-	return is_dir;
+	return 0;
 }

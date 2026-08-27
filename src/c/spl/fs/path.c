@@ -4,7 +4,7 @@
 
 #include "common.h"
 #include "fs.h"
-#include "../../fs/api.h"
+#include "../../bootstrap_internal.h"
 
 #define RAIDKON_FS_NS "raidkon\\unified\\fs"
 
@@ -18,6 +18,16 @@ typedef struct {
 
 typedef struct {
 	zval path;
+	zend_string *basename;
+	zend_string *extension;
+	zend_string *filename;
+	zend_string *scheme;
+	zend_string *host;
+	zend_string *user;
+	zend_string *password;
+	zend_long port;
+	zend_bool has_port;
+	zend_bool absolute;
 	zend_object std;
 } raidkon_fs_path_info_object;
 
@@ -65,10 +75,190 @@ static zend_object *raidkon_fs_path_clone_obj(zend_object *obj)
 
 	dst = raidkon_fs_path_from_obj(new_obj);
 	if (src->path) {
-		dst->path = zend_string_copy(src->path);
+		dst->path = zend_string_init(ZSTR_VAL(src->path), ZSTR_LEN(src->path), 0);
 	}
 
 	return new_obj;
+}
+
+static void raidkon_fs_path_info_release_optional(zend_string **value)
+{
+	if (*value) {
+		zend_string_release(*value);
+		*value = NULL;
+	}
+}
+
+static void raidkon_fs_path_info_release_cached(raidkon_fs_path_info_object *info)
+{
+	raidkon_fs_path_info_release_optional(&info->basename);
+	raidkon_fs_path_info_release_optional(&info->extension);
+	raidkon_fs_path_info_release_optional(&info->filename);
+	raidkon_fs_path_info_release_optional(&info->scheme);
+	raidkon_fs_path_info_release_optional(&info->host);
+	raidkon_fs_path_info_release_optional(&info->user);
+	raidkon_fs_path_info_release_optional(&info->password);
+	info->has_port = 0;
+	info->absolute = 0;
+}
+
+static zend_string *raidkon_fs_path_info_optional_copy(zend_string *value)
+{
+	if (!value || ZSTR_LEN(value) == 0) {
+		return NULL;
+	}
+
+	return zend_string_copy(value);
+}
+
+static zend_bool raidkon_fs_path_info_string_is_absolute(zend_string *path)
+{
+	const char *p = ZSTR_VAL(path);
+	size_t len = ZSTR_LEN(path);
+	const char *scheme_end;
+	const char *s;
+
+	if (len == 0) {
+		return 0;
+	}
+	if (p[0] == '/') {
+		return 1;
+	}
+	scheme_end = strstr(p, "://");
+	if (!scheme_end || scheme_end == p) {
+		return 0;
+	}
+	for (s = p; s < scheme_end; s++) {
+		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z')
+			|| (*s >= '0' && *s <= '9') || *s == '+' || *s == '-' || *s == '.')) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+static zend_string *raidkon_fs_path_info_alias_resolve(zend_string *path)
+{
+	zval arg, resolved;
+
+	if (!raidkon_fs_alias_registry_ce) {
+		return zend_string_copy(path);
+	}
+
+	ZVAL_STR_COPY(&arg, path);
+	if (raidkon_spl_fs_call_static_method(raidkon_fs_alias_registry_ce, "resolve", &arg, 1, &resolved) != SUCCESS) {
+		zval_ptr_dtor(&arg);
+		return zend_string_copy(path);
+	}
+	zval_ptr_dtor(&arg);
+	if (Z_TYPE(resolved) != IS_STRING) {
+		zval_ptr_dtor(&resolved);
+		return zend_string_copy(path);
+	}
+
+	return zend_string_copy(Z_STR(resolved));
+}
+
+static bool raidkon_fs_path_info_parse_url(zend_string *url, zval *out)
+{
+	zval func, arg, ret;
+
+	ZVAL_UNDEF(out);
+	ZVAL_STRING(&func, "parse_url");
+	ZVAL_STR_COPY(&arg, url);
+	if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &arg) != SUCCESS
+		|| Z_TYPE(ret) != IS_ARRAY) {
+		zval_ptr_dtor(&func);
+		zval_ptr_dtor(&arg);
+		zval_ptr_dtor(&ret);
+		return 0;
+	}
+	zval_ptr_dtor(&func);
+	zval_ptr_dtor(&arg);
+	ZVAL_COPY(out, &ret);
+	zval_ptr_dtor(&ret);
+
+	return 1;
+}
+
+static void raidkon_fs_path_info_populate(raidkon_fs_path_info_object *info)
+{
+	zval path_str_zv, norm_zv, abs_arg;
+	zend_string *path_str, *basename;
+	const char *dot;
+
+	raidkon_fs_path_info_release_cached(info);
+
+	if (Z_ISUNDEF(info->path) || Z_TYPE(info->path) != IS_OBJECT) {
+		return;
+	}
+
+	zend_call_method_with_0_params(
+		Z_OBJ(info->path), Z_OBJCE(info->path), NULL, "getPath", &path_str_zv);
+	if (EG(exception) || Z_TYPE(path_str_zv) != IS_STRING) {
+		zval_ptr_dtor(&path_str_zv);
+		return;
+	}
+	path_str = Z_STR(path_str_zv);
+	info->absolute = raidkon_fs_path_info_string_is_absolute(path_str);
+
+	basename = raidkon_fs_path_info_alias_resolve(path_str);
+	if (basename && ZSTR_LEN(basename) > 0) {
+		info->basename = zend_string_copy(basename);
+		dot = strrchr(ZSTR_VAL(basename), '.');
+		if (dot && dot != ZSTR_VAL(basename)) {
+			info->filename = zend_string_init(ZSTR_VAL(basename), (size_t) (dot - ZSTR_VAL(basename)), 0);
+			info->extension = zend_string_init(dot + 1, ZSTR_LEN(basename) - (size_t) (dot - ZSTR_VAL(basename)) - 1, 0);
+		} else {
+			info->filename = zend_string_copy(basename);
+		}
+	}
+	if (basename) {
+		zend_string_release(basename);
+	}
+	zval_ptr_dtor(&path_str_zv);
+
+	ZVAL_TRUE(&abs_arg);
+	zend_call_method_with_1_params(
+		Z_OBJ(info->path), Z_OBJCE(info->path), NULL, "getNormalize", &norm_zv, &abs_arg);
+	if (EG(exception) || Z_TYPE(norm_zv) != IS_STRING) {
+		zval_ptr_dtor(&norm_zv);
+		return;
+	}
+
+	zval parsed;
+
+	if (!raidkon_fs_path_info_parse_url(Z_STR(norm_zv), &parsed)) {
+		zval_ptr_dtor(&norm_zv);
+		return;
+	}
+	zval_ptr_dtor(&norm_zv);
+
+	{
+		zval *zv = zend_hash_str_find(Z_ARRVAL(parsed), "scheme", sizeof("scheme") - 1);
+		if (zv && Z_TYPE_P(zv) == IS_STRING) {
+			info->scheme = raidkon_fs_path_info_optional_copy(Z_STR_P(zv));
+		}
+		zv = zend_hash_str_find(Z_ARRVAL(parsed), "host", sizeof("host") - 1);
+		if (zv && Z_TYPE_P(zv) == IS_STRING) {
+			info->host = raidkon_fs_path_info_optional_copy(Z_STR_P(zv));
+		}
+		zv = zend_hash_str_find(Z_ARRVAL(parsed), "user", sizeof("user") - 1);
+		if (zv && Z_TYPE_P(zv) == IS_STRING) {
+			info->user = raidkon_fs_path_info_optional_copy(Z_STR_P(zv));
+		}
+		zv = zend_hash_str_find(Z_ARRVAL(parsed), "pass", sizeof("pass") - 1);
+		if (zv && Z_TYPE_P(zv) == IS_STRING) {
+			info->password = raidkon_fs_path_info_optional_copy(Z_STR_P(zv));
+		}
+		zv = zend_hash_str_find(Z_ARRVAL(parsed), "port", sizeof("port") - 1);
+		if (zv) {
+			info->port = zval_get_long(zv);
+			info->has_port = 1;
+		}
+	}
+	zval_ptr_dtor(&parsed);
 }
 
 static zend_object *raidkon_fs_path_info_create_obj(zend_class_entry *ce)
@@ -78,6 +268,15 @@ static zend_object *raidkon_fs_path_info_create_obj(zend_class_entry *ce)
 	zend_object_std_init(&obj->std, ce);
 	object_properties_init(&obj->std, ce);
 	ZVAL_UNDEF(&obj->path);
+	obj->basename = NULL;
+	obj->extension = NULL;
+	obj->filename = NULL;
+	obj->scheme = NULL;
+	obj->host = NULL;
+	obj->user = NULL;
+	obj->password = NULL;
+	obj->has_port = 0;
+	obj->absolute = 0;
 	obj->std.handlers = &raidkon_fs_path_info_handlers;
 
 	return &obj->std;
@@ -90,6 +289,7 @@ static void raidkon_fs_path_info_free_obj(zend_object *obj)
 	if (!Z_ISUNDEF(info->path)) {
 		zval_ptr_dtor(&info->path);
 	}
+	raidkon_fs_path_info_release_cached(info);
 	zend_object_std_dtor(obj);
 }
 
@@ -100,7 +300,7 @@ static void raidkon_fs_path_init_from_string(zend_object *obj, zend_string *path
 	if (path_obj->path) {
 		zend_string_release(path_obj->path);
 	}
-	path_obj->path = zend_string_copy(path);
+	path_obj->path = zend_string_init(ZSTR_VAL(path), ZSTR_LEN(path), 0);
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_fs_path_absolute, 0, 1, IS_STRING, 0)
@@ -134,6 +334,10 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_path_info_ctor, 0, 0, 1)
 	ZEND_ARG_OBJ_INFO(0, path, raidkon\\unified\\fs\\interfaces\\PathInterface, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_fs_path_info_dirname, 0, 0, IS_STRING, 1)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, levels, IS_LONG, 0, "1")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(Path, absolute)
@@ -260,7 +464,7 @@ PHP_METHOD(Path, getNormalize)
 		RETURN_EMPTY_STRING();
 	}
 
-	ZVAL_STR(&args[0], obj->path);
+	ZVAL_STR_COPY(&args[0], obj->path);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\path\\normalize", args, 1, &ret) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
@@ -268,11 +472,24 @@ PHP_METHOD(Path, getNormalize)
 	zval_ptr_dtor(&args[0]);
 
 	if (absolute) {
-		zend_string *abs = raidkon_fs_resolve_mount_path(Z_STR(ret));
-		zend_string *resolved = raidkon_fs_resolve(abs);
+		zval abs_in, abs_out, res_out;
+
+		ZVAL_COPY(&abs_in, &ret);
+		if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\path\\absolute", &abs_in, 1, &abs_out) != SUCCESS) {
+			zval_ptr_dtor(&abs_in);
+			zval_ptr_dtor(&ret);
+			RETURN_THROWS();
+		}
+		zval_ptr_dtor(&abs_in);
+		ZVAL_COPY(&abs_in, &abs_out);
+		if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\alias\\resolve", &abs_in, 1, &res_out) != SUCCESS) {
+			zval_ptr_dtor(&abs_out);
+			zval_ptr_dtor(&ret);
+			RETURN_THROWS();
+		}
+		zval_ptr_dtor(&abs_out);
 		zval_ptr_dtor(&ret);
-		zend_string_release(abs);
-		RETURN_STR(resolved);
+		RETURN_COPY_VALUE(&res_out);
 	}
 	RETURN_COPY_VALUE(&ret);
 }
@@ -330,15 +547,81 @@ PHP_METHOD(Path, entity)
 
 PHP_METHOD(Path, entities)
 {
-	zval iter;
+	zval path_str, resolve_arg, fs, list_iter, current, basename;
+	zend_class_entry *list_ce;
 
 	zend_call_method_with_0_params(
-		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "iterator", &iter);
-	if (EG(exception)) {
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getPath", &path_str);
+	if (EG(exception) || Z_TYPE(path_str) != IS_STRING) {
+		zval_ptr_dtor(&path_str);
 		RETURN_THROWS();
 	}
-	zend_call_method_with_0_params(Z_OBJ(iter), Z_OBJCE(iter), NULL, "toArray", return_value);
-	zval_ptr_dtor(&iter);
+
+	if (!raidkon_fs_fs_registry_ce) {
+		zval_ptr_dtor(&path_str);
+		array_init(return_value);
+		return;
+	}
+
+	ZVAL_OBJ_COPY(&resolve_arg, Z_OBJ_P(ZEND_THIS));
+	if (raidkon_spl_fs_call_static_method(raidkon_fs_fs_registry_ce, "resolve", &resolve_arg, 1, &fs) != SUCCESS
+		|| Z_TYPE(fs) != IS_OBJECT) {
+		zval_ptr_dtor(&resolve_arg);
+		zval_ptr_dtor(&fs);
+		zval_ptr_dtor(&path_str);
+		array_init(return_value);
+		return;
+	}
+	zval_ptr_dtor(&resolve_arg);
+
+	zend_call_method_with_1_params(
+		Z_OBJ(fs), Z_OBJCE(fs), NULL, "entities", &list_iter, &path_str);
+	zval_ptr_dtor(&fs);
+	zval_ptr_dtor(&path_str);
+	if (EG(exception) || Z_TYPE(list_iter) != IS_OBJECT) {
+		zval_ptr_dtor(&list_iter);
+		array_init(return_value);
+		return;
+	}
+
+	array_init(return_value);
+	add_index_str(return_value, 0, zend_string_init(".", 1, 0));
+	add_index_str(return_value, 1, zend_string_init("..", 2, 0));
+
+	list_ce = raidkon_fs_list_iterator_lookup_ce();
+	if (!list_ce || !instanceof_function(Z_OBJCE(list_iter), list_ce)) {
+		zval_ptr_dtor(&list_iter);
+		return;
+	}
+
+	zend_call_method_with_0_params(Z_OBJ(list_iter), Z_OBJCE(list_iter), NULL, "rewind", NULL);
+	while (1) {
+		zval valid;
+
+		zend_call_method_with_0_params(Z_OBJ(list_iter), Z_OBJCE(list_iter), NULL, "valid", &valid);
+		if (EG(exception) || Z_TYPE(valid) != IS_TRUE) {
+			zval_ptr_dtor(&valid);
+			break;
+		}
+		zval_ptr_dtor(&valid);
+
+		zend_call_method_with_0_params(Z_OBJ(list_iter), Z_OBJCE(list_iter), NULL, "current", &current);
+		if (EG(exception) || Z_TYPE(current) != IS_OBJECT) {
+			zval_ptr_dtor(&current);
+			break;
+		}
+
+		zend_call_method_with_0_params(Z_OBJ(current), Z_OBJCE(current), NULL, "basename", &basename);
+		zval_ptr_dtor(&current);
+		if (EG(exception) || Z_TYPE(basename) != IS_STRING) {
+			zval_ptr_dtor(&basename);
+			break;
+		}
+
+		add_next_index_zval(return_value, &basename);
+		zend_call_method_with_0_params(Z_OBJ(list_iter), Z_OBJCE(list_iter), NULL, "next", NULL);
+	}
+	zval_ptr_dtor(&list_iter);
 }
 
 PHP_METHOD(Path, iterator)
@@ -346,20 +629,33 @@ PHP_METHOD(Path, iterator)
 	zval *option = NULL;
 	zval iter_opt;
 	zval filter_zv;
+	zend_class_entry *entities_ce;
+	zend_class_entry *filtered_ce;
 
 	ZEND_PARSE_PARAMETERS_START(0, 1)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_OBJECT_OF_CLASS_OR_NULL(option, raidkon_fs_entities_option_interface_ce)
 	ZEND_PARSE_PARAMETERS_END();
 
+	raidkon_unified_bootstrap_spl_classes();
+
 	if (!option) {
 		object_init_ex(&iter_opt, raidkon_fs_entities_option_ce);
 		option = &iter_opt;
 	}
 
-	object_init_ex(return_value, raidkon_fs_entities_iterator_ce);
+	entities_ce = raidkon_fs_entities_iterator_ce_resolve();
+	if (!entities_ce) {
+		if (option == &iter_opt) {
+			zval_ptr_dtor(&iter_opt);
+		}
+		zend_throw_error(NULL, "EntitiesIterator class is not available");
+		RETURN_THROWS();
+	}
+
+	object_init_ex(return_value, entities_ce);
 	zend_call_method_with_2_params(
-		Z_OBJ_P(return_value), raidkon_fs_entities_iterator_ce, NULL, "__construct", NULL, option, ZEND_THIS);
+		Z_OBJ_P(return_value), entities_ce, NULL, "__construct", NULL, ZEND_THIS, option);
 
 	if (option == &iter_opt) {
 		zval_ptr_dtor(&iter_opt);
@@ -373,11 +669,18 @@ PHP_METHOD(Path, iterator)
 		return;
 	}
 
+	filtered_ce = raidkon_fs_filtered_iterator_ce_resolve();
+	if (!filtered_ce) {
+		zval_ptr_dtor(&filter_zv);
+		zend_throw_error(NULL, "FilteredIterator class is not available");
+		RETURN_THROWS();
+	}
+
 	{
 		zval filtered;
-		object_init_ex(&filtered, raidkon_fs_filtered_iterator_ce);
+		object_init_ex(&filtered, filtered_ce);
 		zend_call_method_with_2_params(
-			Z_OBJ(filtered), raidkon_fs_filtered_iterator_ce, NULL, "__construct", NULL, return_value, &filter_zv);
+			Z_OBJ(filtered), filtered_ce, NULL, "__construct", NULL, return_value, &filter_zv);
 		zval_ptr_dtor(&filter_zv);
 		if (!EG(exception)) {
 			zval_ptr_dtor(return_value);
@@ -455,16 +758,17 @@ static const zend_function_entry raidkon_fs_path_methods[] = {
 PHP_METHOD(PathInfo, __construct)
 {
 	zval *path;
+	raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS));
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_OBJECT_OF_CLASS(path, raidkon_fs_path_interface_ce)
 	ZEND_PARSE_PARAMETERS_END();
 
-	raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS));
 	if (!Z_ISUNDEF(info->path)) {
 		zval_ptr_dtor(&info->path);
 	}
 	ZVAL_COPY(&info->path, path);
+	raidkon_fs_path_info_populate(info);
 }
 
 PHP_METHOD(PathInfo, getPath)
@@ -477,9 +781,96 @@ PHP_METHOD(PathInfo, getPath)
 	RETURN_OBJ_COPY(Z_OBJ(info->path));
 }
 
+PHP_METHOD(PathInfo, isAbsolute)
+{
+	raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS));
+
+	RETURN_BOOL(info->absolute);
+}
+
+PHP_METHOD(PathInfo, getDirname)
+{
+	zend_long levels = 1;
+	raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS));
+	zval path_str_zv, args[2], dirname_zv, resolved_zv;
+
+	ZEND_PARSE_PARAMETERS_START(0, 1)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(levels)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (Z_ISUNDEF(info->path) || Z_TYPE(info->path) != IS_OBJECT) {
+		RETURN_NULL();
+	}
+	zend_call_method_with_0_params(
+		Z_OBJ(info->path), Z_OBJCE(info->path), NULL, "getPath", &path_str_zv);
+	if (EG(exception) || Z_TYPE(path_str_zv) != IS_STRING) {
+		zval_ptr_dtor(&path_str_zv);
+		RETURN_NULL();
+	}
+
+	ZVAL_COPY(&args[0], &path_str_zv);
+	ZVAL_LONG(&args[1], levels);
+	if (raidkon_spl_fs_call_ns_func("dirname", args, 2, &dirname_zv) != SUCCESS) {
+		zval_ptr_dtor(&path_str_zv);
+		RETURN_THROWS();
+	}
+	zval_ptr_dtor(&path_str_zv);
+
+	ZVAL_COPY(&args[0], &dirname_zv);
+	if (raidkon_spl_fs_call_static_method(raidkon_fs_alias_registry_ce, "resolve", args, 1, &resolved_zv) != SUCCESS) {
+		zval_ptr_dtor(&dirname_zv);
+		RETURN_THROWS();
+	}
+	zval_ptr_dtor(&dirname_zv);
+	if (Z_TYPE(resolved_zv) != IS_STRING || Z_STRLEN(resolved_zv) == 0) {
+		zval_ptr_dtor(&resolved_zv);
+		RETURN_NULL();
+	}
+	RETURN_COPY_VALUE(&resolved_zv);
+}
+
+#define RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(method, member) \
+	PHP_METHOD(PathInfo, method) \
+	{ \
+		raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS)); \
+		if (!info->member) { \
+			RETURN_NULL(); \
+		} \
+		RETURN_STR_COPY(info->member); \
+	}
+
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getBasename, basename)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getExtension, extension)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getFilename, filename)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getScheme, scheme)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getHost, host)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getUser, user)
+RAIDKON_FS_PATH_INFO_RETURN_OPTIONAL_STR(getPassword, password)
+
+PHP_METHOD(PathInfo, getPort)
+{
+	raidkon_fs_path_info_object *info = raidkon_fs_path_info_from_obj(Z_OBJ_P(ZEND_THIS));
+
+	if (!info->has_port) {
+		RETURN_NULL();
+	}
+	RETURN_LONG(info->port);
+}
+
 static const zend_function_entry raidkon_fs_path_info_methods[] = {
 	PHP_ME(PathInfo, __construct, arginfo_raidkon_fs_path_info_ctor, ZEND_ACC_PUBLIC)
 	PHP_ME(PathInfo, getPath, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, isAbsolute, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getDirname, arginfo_raidkon_fs_path_info_dirname, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getBasename, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getExtension, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getFilename, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getScheme, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getHost, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getPort, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getUser, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(PathInfo, getPassword, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 

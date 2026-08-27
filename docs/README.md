@@ -34,10 +34,10 @@ NS-dispatch API вынесен в архив [`php-unified-ns-concept/README.md`
 
 | Документ | Описание |
 |----------|----------|
-| [inc-README.md](inc-README.md) | Карта `src/inc/`, `src/c/` |
+| [inc-README.md](inc-README.md) | Карта `reference/php-inc/`, `src/c/` |
 | [zip.md](zip.md) | Zip/libzip на UfsrFs mount (план, PHP/C) |
 
-Исходники: [`../src/inc/`](../src/inc/), [`../src/c/`](../src/c/).
+Исходники: [`../reference/php-inc/`](../reference/php-inc/), [`../src/c/`](../src/c/).
 
 ## Статус vs глобальные разделы
 
@@ -61,7 +61,7 @@ NS-dispatch API вынесен в архив [`php-unified-ns-concept/README.md`
 | Global раздел | PHP namespace | Документ SDK |
 |---------------|---------------|--------------|
 | [fs](../../../docs/fs/README.md) | `raidkon\unified\fs` | [php-api-public.md](php-api-public.md), [polyfill.md](polyfill.md) |
-| [ufsr](../../../docs/ufsr/README.md) | `fs\provider\ufsr` | `src/inc/fs/provider/ufsr/` |
+| [ufsr](../../../docs/ufsr/README.md) | `fs\provider\ufsr` | `reference/php-inc/fs/provider/ufsr/` (reference) |
 | [socket-bridge](../../../docs/socket-bridge/README.md) | `raidkon\unified\serviceBridge` | [migrate.md](migrate.md) |
 | [async](../../../docs/async/README.md) | `raidkon\unified\async` | [polyfill.md](polyfill.md) |
 | [stream](../../../docs/stream/README.md) | `raidkon\unified\stream` | [polyfill.md](polyfill.md) |

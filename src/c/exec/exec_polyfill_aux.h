@@ -1,0 +1,15 @@
+#ifndef RAIDKON_UNIFIED_EXEC_POLYFILL_AUX_H
+#define RAIDKON_UNIFIED_EXEC_POLYFILL_AUX_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_exec_native_proxy_ce;
+extern zend_class_entry *raidkon_unified_exec_native_proc_handle_ce;
+extern zend_class_entry *raidkon_unified_exec_popen_registry_ce;
+extern zend_class_entry *raidkon_unified_exec_proc_pipe_orphan_registry_ce;
+
+void raidkon_unified_exec_polyfill_aux_minit(void);
+void raidkon_unified_exec_polyfill_aux_rshutdown(void);
+void raidkon_unified_exec_polyfill_aux_mshutdown(void);
+
+#endif

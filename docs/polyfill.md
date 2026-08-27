@@ -39,10 +39,10 @@ Polyfill-реализация **не освобождает** другие яз�
 
 | Namespace | Назначение | Исходники | Статус | До закрытия контракта |
 |-----------|------------|-----------|--------|------------------------|
-| `polyfill\fs` | ~50 MINIT builtin-функций + SPL-обёртки | `src/inc/polyfill/fs/`, `src/c/fs/func.c` + `io.c` | ✅ работает | 📋 имена OOP → `Entity` / `EntityInfo` ([migrate.md](migrate.md)) |
-| `polyfill\async` | **Реализация** `PromiseInterface` / `CallPromiseInterface`: Fiber EventLoop, `Promise`, `await()`, `async()` | `src/inc/polyfill/async/` | ✅ работает | 📋 комбинаторы как функции `async\{all,…}`; убрать публичные C-классы `async\Promise` из namespace контракта |
-| `polyfill\stream` | Адаптеры `php_stream` ↔ `StreamInterface` | `src/inc/polyfill/stream/` | ✅ работает | снимается, когда C stream ops покрывают весь контракт |
-| `polyfill\exec` | Builtin-перехваты `exec`, `proc_*`, … | `src/inc/polyfill/exec/` | ✅ работает | снимается после полного C/exec registry parity |
+| `polyfill\fs` | ~50 MINIT builtin-функций + SPL-обёртки | `reference/php-inc/polyfill/fs/`, `src/c/fs/func.c` + `io.c` | ✅ работает | 📋 имена OOP → `Entity` / `EntityInfo` ([migrate.md](migrate.md)) |
+| `polyfill\async` | **Реализация** `PromiseInterface` / `CallPromiseInterface`: Fiber EventLoop, `Promise`, `await()`, `async()` | `reference/php-inc/polyfill/async/` (reference), C MINIT runtime | ✅ работает | 📋 комбинаторы как функции `async\{all,…}` |
+| `polyfill\stream` | Адаптеры `php_stream` ↔ `StreamInterface` | `reference/php-inc/polyfill/stream/`, C MINIT | ✅ работает | снимается, когда C stream ops покрывают весь контракт |
+| `polyfill\exec` | Builtin-перехваты `exec`, `proc_*`, … | `reference/php-inc/polyfill/exec/`, C MINIT | ✅ работает | снимается после полного C/exec registry parity |
 
 SPL-shim'ы FS живут в `polyfill\fs` (классы `SplFileInfo`, `DirectoryIterator`, …), не в глобальном SPL.
 
@@ -60,7 +60,7 @@ SPL-shim'ы FS живут в `polyfill\fs` (классы `SplFileInfo`, `Directo
 5. exec + polyfill exec  (src/c/exec/bootstrap.c)
 ```
 
-`.inc` компилируются в рантайме из `extension_dir` (копия `src/inc/` при установке). См. [inc-README.md](inc-README.md).
+Runtime — C MINIT / RINIT C-only (по умолчанию; legacy inc: `RAIDKON_UNIFIED_INC_LEGACY=1`). Эталон сигнатур: `reference/php-inc/` (не компилируется в production). См. [inc-README.md](inc-README.md).
 
 ### `polyfill\fs` — модули bootstrap
 
@@ -92,7 +92,7 @@ SPL-shim'ы FS живут в `polyfill\fs` (классы `SplFileInfo`, `Directo
 - **interfaces:** enums, `BaseStreamInterface`, `StreamInterface`, `DirectoryStreamInterface`, …
 - **handlers:** `ResourceStream`, `StreamWrapper`, `ProxyNativeStream`, `bootstrap.inc` (регистрация `raidkonunified://`)
 
-Публичные типы `raidkon\unified\stream\*` — в `src/inc/stream/` (не polyfill).
+Публичные типы `raidkon\unified\stream\*` — в `reference/php-inc/stream/` (reference; runtime — C).
 
 ### `polyfill\exec` — модули bootstrap
 
@@ -133,7 +133,7 @@ C overrides: `src/c/exec/exec_override.c`, манифест `exec_manifest.h` (1
 - Dispatch: `polyfill/fs/dispatch.inc`, `invoke.inc` → `FsRegistry`
 - SPL: наследуют нативные SPL, переопределяют path-aware методы
 
-**Справочник сигнатур.** Источник истины: `src/inc/polyfill/fs/func.inc` (тела), `src/c/fs/manifest.h` (группы C-forward), `src/c/fs/func.c` (path-pipeline). Семантика совпадает с одноимёнными PHP builtins; при ошибке — `false`/warning (см. [php-api-public.md#политика-ошибок](php-api-public.md#политика-ошибок)).
+**Справочник сигнатур.** Эталон: `reference/php-inc/polyfill/fs/func.inc`; runtime: `src/c/fs/manifest.h`, `src/c/fs/func.c`.
 
 | Группа | Функции |
 |--------|---------|
@@ -141,7 +141,7 @@ C overrides: `src/c/exec/exec_override.c`, манифест `exec_manifest.h` (1
 | Read | `file_get_contents`, `file`, `readfile`, `highlight_file`, `show_source`, `fopen`, `stat`, `lstat`, `filesize`, `filetype`, `filemtime`, `fileatime`, `filectime`, `fileperms`, `fileowner`, `filegroup`, `fileinode`, `is_link`, `readlink`, `linkinfo`, `is_readable`, `is_writable`, `is_executable`, `disk_free_space`, `diskfreespace`, `disk_total_space`, `dir`, `opendir`, `readdir`, `closedir`, `rewinddir`, `mime_content_type` |
 | Write (path) | `file_put_contents`, `chroot`, `mkdir`, `rmdir`, `unlink`, `rename`, `copy`, `link`, `symlink`, `touch`, `chmod`, `chown`, `chgrp`, `tempnam` |
 
-**SPL-классы** (`src/inc/polyfill/fs/Spl*.inc`):
+**SPL-классы** (`reference/php-inc/polyfill/fs/Spl*.inc`, runtime — C):
 
 | Класс | Базовый класс | Примечание |
 |-------|---------------|------------|
@@ -165,7 +165,7 @@ C overrides: `src/c/exec/exec_override.c`, манифест `exec_manifest.h` (1
 
 ### 4. `polyfill\exec` ✅
 
-Polyfill-функции `raidkon\unified\polyfill\exec\*` делегируют в `ExecuteRegistry` / `invoke.inc`. Публичный API — `raidkon\unified\exec\Execute`, `ExecuteRegistry`, парсер команд (`src/inc/exec/`).
+Polyfill-функции `raidkon\unified\polyfill\exec\*` (C). Публичный API — `raidkon\unified\exec\Execute`, `ExecuteRegistry`, парсер (`reference/php-inc/exec/`).
 
 Контракт: [`../../../docs/exec/README.md`](../../../docs/exec/README.md).
 

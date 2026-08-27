@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 
-$incRoot = \dirname(__DIR__) . '/src/inc/';
-require $incRoot . 'exceptions/exceptions.inc';
-require $incRoot . 'exceptions/Rule.php';
+/**
+ * Smoke test exec parser (reference/php-inc). Dev-only; runtime — C extension.
+ */
+$ref = \dirname(__DIR__) . '/reference/php-inc/';
+require $ref . 'exceptions/exceptions.inc';
+require $ref . 'exceptions/Rule.php';
 
 foreach ([
 	'exec/ExecuteMode.inc',
@@ -25,7 +28,6 @@ foreach ([
 	'exec/parser/CommandTree.inc',
 	'exec/parser/ExecIniBootstrap.inc',
 	'exec/ExecuteSpec.inc',
-	'exec/ExecuteSpecCompiler.inc',
 	'exec/ProcessState.inc',
 	'exec/ProcessStatus.inc',
 	'exec/ProcessIoDescriptor.inc',
@@ -44,6 +46,7 @@ foreach ([
 	'polyfill/stream/ResourceStream.inc',
 	'exec/interfaces/ProcessPipesInterface.php',
 	'exec/ProcessPipes.inc',
+	'polyfill/exec/interfaces/BaseProcessInterface.inc',
 	'exec/interfaces/ExecuteProcessInterface.php',
 	'exec/interfaces/ExecuteResponseInterface.php',
 	'exec/ExecuteProcess.inc',
@@ -56,7 +59,16 @@ foreach ([
 	'polyfill/exec/Native.inc',
 	'exec/Execute.inc',
 ] as $file) {
-	require $incRoot . $file;
+	require $ref . $file;
+}
+
+if (!\extension_loaded('raidkon_unified')) {
+	\fwrite(STDERR, "exec-smoke-test: raidkon_unified extension required for ExecuteSpecCompiler\n");
+	exit(1);
+}
+if (!\class_exists('raidkon\\unified\\exec\\ExecuteSpecCompiler', false)) {
+	\fwrite(STDERR, "exec-smoke-test: ExecuteSpecCompiler C class missing\n");
+	exit(1);
 }
 
 use raidkon\unified\exec\ExecuteSpecCompiler;

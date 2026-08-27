@@ -255,29 +255,7 @@ bool raidkon_unified_bootstrap_symbol_exists(const char *lc_name, zend_bool is_f
 	return zend_hash_str_exists(EG(class_table), lc_name, len);
 }
 
-void raidkon_unified_aliases_try_ini_bootstrap(void)
-{
-	zval func;
-	zval ret;
-
-	if (!raidkon_unified_ini_auto_bootstrap_enabled()) {
-		return;
-	}
-
-	if (!zend_hash_str_exists(
-		EG(function_table),
-		"raidkon_unified_aliases_try_ini_bootstrap",
-		sizeof("raidkon_unified_aliases_try_ini_bootstrap") - 1
-	)) {
-		return;
-	}
-
-	ZVAL_STRING(&func, "raidkon_unified_aliases_try_ini_bootstrap");
-	if (call_user_function(EG(function_table), NULL, &func, &ret, 0, NULL) == SUCCESS) {
-		zval_ptr_dtor(&ret);
-	}
-	zval_ptr_dtor(&func);
-}
+void raidkon_unified_aliases_try_ini_bootstrap(void);
 
 void raidkon_unified_exec_try_ini_auto_register_parsers(void)
 {

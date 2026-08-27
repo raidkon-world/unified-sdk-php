@@ -8,7 +8,7 @@
 #   2) Потребители (zetep backend tools/test/codecept.sh) держат flock на весь lifetime воркера
 #      (CODECEPT_FLOCK_RUNTIME=1) из‑за гонок bootstrap — N воркеров фактически идут почти подряд.
 #
-# Запуск (из корня unified-php, нужен собранный ext + src/inc в extension_dir):
+# Запуск (из корня unified-php, нужен собранный ext; по умолчанию C-only RINIT):
 #   bash tools/repro/run-test-workers-slow-repro.sh
 #   bash tools/repro/run-test-workers-slow-repro.sh 8 20
 #

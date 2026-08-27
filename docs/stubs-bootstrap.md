@@ -6,13 +6,13 @@
 
 ## Проблема
 
-`composer.json` регистрировал `stubs/` через PSR-4 в runtime. IDE-stub `Promise::deferred()` имеет пустое тело `{}` → `TypeError` в PHP 8.4, если `bootstrap-php.php` не успел подгрузить `src/inc/`.
+`composer.json` регистрировал `stubs/` через PSR-4 в runtime. IDE-stub `Promise::deferred()` имеет пустое тело `{}` → `TypeError` в PHP 8.4, если runtime не инициализирован через C `.so` (или dev-fallback `reference/php-inc/` по `RAIDKON_UNIFIED_INC`).
 
 ## Решение
 
 1. **Убрать PSR-4 autoload stubs** — stubs только для IDE (каталог в пакете), не для composer autoload.
 2. **`bootstrap-php.php`** — единственная точка входа:
-   - `raidkon_unified_runtime_ready()` — ext или polyfill из `src/inc/`;
+   - `raidkon_unified_runtime_ready()` — ext или dev-fallback из `reference/php-inc/` (`RAIDKON_UNIFIED_INC`);
    - fail-fast, если polyfill не найден;
    - не выходить рано только из-за `extension_loaded` / `await`.
 

@@ -35,6 +35,7 @@ static int raidkon_ufsr_freelist_read_ranges(
 
 	*out_ranges = NULL;
 	*out_count = 0;
+	ranges = ecalloc((size_t) cap, sizeof(raidkon_ufsr_range_t));
 	while (cursor != 0) {
 		raidkon_ufsr_page_view_t page;
 		zend_string *content;
@@ -229,11 +230,14 @@ static int raidkon_ufsr_sidecar_reserved_prefixes(
 
 	ZVAL_STRING(&func, "glob");
 	ZVAL_STR(&pattern_zv, pattern.s);
+	ZVAL_UNDEF(&ret);
 	if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &pattern_zv) != SUCCESS || Z_TYPE(ret) != IS_ARRAY) {
 		zval_ptr_dtor(&func);
 		zval_ptr_dtor(&pattern_zv);
 		smart_str_free(&pattern);
-		zval_ptr_dtor(&ret);
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
 		*out = NULL;
 		*out_count = 0;
 
@@ -578,56 +582,39 @@ void raidkon_ufsr_sidecar_cleanup_locks(
 )
 {
 	zval func, pattern_zv, ret;
+	const char *patterns[2] = { ".freelist.*.lock", ".dirent.*.lock" };
+	int p;
+
+	(void) clusters;
+	(void) superblock;
 
 	if (!raidkon_ufsr_image_flock(img, LOCK_EX | LOCK_NB)) {
 		return;
 	}
 	ZVAL_STRING(&func, "glob");
-	ZVAL_STRING(&pattern_zv, (char *) (ZSTR_VAL(img->path) + 0));
-	{
+	for (p = 0; p < 2; p++) {
 		smart_str pat = {0};
-
-		smart_str_appendl(&pat, ZSTR_VAL(img->path), ZSTR_LEN(img->path));
-		smart_str_appendl(&pat, ".freelist.*.lock", sizeof(".freelist.*.lock") - 1);
-		smart_str_0(&pat);
-		ZVAL_STR(&pattern_zv, pat.s);
-	}
-	if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &pattern_zv) == SUCCESS && Z_TYPE(ret) == IS_ARRAY) {
 		zval *item;
 
-		ZEND_HASH_FOREACH_VAL(Z_ARRVAL(ret), item) {
-			if (Z_TYPE_P(item) != IS_STRING) {
-				continue;
-			}
-			/* consume freelist lock - simplified: unlink small locks */
-			unlink(Z_STRVAL_P(item));
-		} ZEND_HASH_FOREACH_END();
-	}
-	zval_ptr_dtor(&func);
-	zval_ptr_dtor(&pattern_zv);
-	zval_ptr_dtor(&ret);
-
-	ZVAL_STRING(&func, "glob");
-	{
-		smart_str pat = {0};
-
 		smart_str_appendl(&pat, ZSTR_VAL(img->path), ZSTR_LEN(img->path));
-		smart_str_appendl(&pat, ".dirent.*.lock", sizeof(".dirent.*.lock") - 1);
+		smart_str_appendl(&pat, patterns[p], strlen(patterns[p]));
 		smart_str_0(&pat);
 		ZVAL_STR(&pattern_zv, pat.s);
-	}
-	if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &pattern_zv) == SUCCESS && Z_TYPE(ret) == IS_ARRAY) {
-		zval *item;
-
-		ZEND_HASH_FOREACH_VAL(Z_ARRVAL(ret), item) {
-			if (Z_TYPE_P(item) == IS_STRING) {
-				unlink(Z_STRVAL_P(item));
-			}
-		} ZEND_HASH_FOREACH_END();
+		ZVAL_UNDEF(&ret);
+		if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &pattern_zv) == SUCCESS
+			&& Z_TYPE(ret) == IS_ARRAY) {
+			ZEND_HASH_FOREACH_VAL(Z_ARRVAL(ret), item) {
+				if (Z_TYPE_P(item) == IS_STRING) {
+					unlink(Z_STRVAL_P(item));
+				}
+			} ZEND_HASH_FOREACH_END();
+		}
+		zval_ptr_dtor(&pattern_zv);
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
 	}
 	zval_ptr_dtor(&func);
-	zval_ptr_dtor(&pattern_zv);
-	zval_ptr_dtor(&ret);
 	raidkon_ufsr_image_flock(img, LOCK_UN);
 }
 

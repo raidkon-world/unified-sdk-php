@@ -2,7 +2,7 @@
 #define RAIDKON_UFSR_INTERNAL_H
 
 #include "php.h"
-#include "Zend/zend_API.h"
+#include "../../raidkon_php_compat.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -125,6 +125,7 @@ typedef struct {
 
 typedef struct {
 	char **chunks;
+	size_t *lens;
 	int count;
 } raidkon_ufsr_blob_chunks_t;
 
@@ -169,7 +170,10 @@ typedef struct {
 	raidkon_ufsr_superblock_t superblock;
 	raidkon_ufsr_clusters_t clusters;
 	bool index_trusted;
+	bool pack_active;
+	zval pack_session_zv;
 	raidkon_ufsr_pack_session_object *pack_session;
+	zend_object *pack_session_obj;
 	zend_object std;
 } raidkon_ufsr_fs_object;
 
@@ -181,6 +185,11 @@ typedef struct {
 	zend_string *write_buffer;
 	zend_string *backing_cache;
 	bool closed;
+	bool native_io;
+	zval owner_fs;
+	zend_string *owner_path;
+	uint64_t native_content_offset;
+	int native_logical_size;
 	zval read_range;
 	zval persist;
 	zval persist_append;
@@ -193,6 +202,7 @@ typedef struct {
 } raidkon_ufsr_content_stream_object;
 
 extern zend_class_entry *raidkon_ufsr_image_ce;
+extern zend_class_entry *raidkon_ufsr_fs_ce;
 extern zend_class_entry *raidkon_ufsr_superblock_ce;
 extern zend_class_entry *raidkon_ufsr_clusters_ce;
 extern zend_class_entry *raidkon_ufsr_content_stream_ce;
@@ -214,6 +224,7 @@ int raidkon_ufsr_wire_u_le(const char *bytes, size_t len, int offset, int bits);
 raidkon_ufsr_image_object *raidkon_ufsr_image_from_zval(zval *zv);
 zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset, int length);
 bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len);
+bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len);
 int raidkon_ufsr_image_size(raidkon_ufsr_image_object *img);
 int raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size);
@@ -277,6 +288,14 @@ zend_string *raidkon_ufsr_child_encode(
 	const raidkon_ufsr_clusters_t *clusters, int type, int mode, int uid, int gid,
 	zend_string *name, uint64_t size, int cluster_type, int pages, uint64_t content_offset, int now
 );
+zend_string *raidkon_ufsr_child_encode_state(
+	const raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_child_record_t *child,
+	uint64_t size,
+	int cluster_type,
+	int pages,
+	uint64_t content_offset
+);
 
 /* directory */
 bool raidkon_ufsr_directory_read_header(
@@ -287,6 +306,18 @@ void raidkon_ufsr_directory_header_free(raidkon_ufsr_directory_header_t *hdr);
 bool raidkon_ufsr_directory_find_child(
 	raidkon_ufsr_image_object *img, const raidkon_ufsr_clusters_t *clusters,
 	uint64_t parent_page_offset, zend_string *name, raidkon_ufsr_child_record_t *out
+);
+typedef void (*raidkon_ufsr_child_consumer_fn)(raidkon_ufsr_child_record_t *child, void *ctx);
+void raidkon_ufsr_directory_each_child(
+	raidkon_ufsr_image_object *img, const raidkon_ufsr_clusters_t *clusters,
+	uint64_t parent_page_offset, raidkon_ufsr_child_consumer_fn consumer, void *ctx
+);
+
+void raidkon_ufsr_directory_list_active_child_names(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t dir_page_offset,
+	zval *return_value
 );
 
 /* payload */
@@ -303,7 +334,7 @@ zend_string *raidkon_ufsr_payload_read_range(
 void raidkon_ufsr_resolved_entry_free(raidkon_ufsr_resolved_entry_t *entry);
 bool raidkon_ufsr_path_resolve(
 	raidkon_ufsr_image_object *img,
-	const raidkon_ufsr_superblock_t *superblock,
+	raidkon_ufsr_superblock_t *superblock,
 	const raidkon_ufsr_clusters_t *clusters,
 	zend_string *internal_path,
 	bool *index_trusted,
@@ -434,6 +465,32 @@ bool raidkon_ufsr_index_read_header(
 	uint64_t index_page_offset,
 	raidkon_ufsr_index_header_t *out
 );
+bool raidkon_ufsr_index_find_record_offset(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	uint64_t hash,
+	uint64_t *out_record_offset
+);
+bool raidkon_ufsr_index_read_record(
+	raidkon_ufsr_image_object *img,
+	uint64_t record_offset,
+	raidkon_ufsr_index_record_t *out
+);
+void raidkon_ufsr_index_record_free(raidkon_ufsr_index_record_t *rec);
+int raidkon_ufsr_buckets_data_byte_offset(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	int data_byte_offset
+);
+bool raidkon_ufsr_buckets_read_at(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	int bucket_index,
+	raidkon_ufsr_bucket_entry_t *out
+);
 bool raidkon_ufsr_directory_ensure_children_capacity(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -550,7 +607,10 @@ bool raidkon_ufsr_image_packer_pack(
 /* zend class registration */
 void raidkon_ufsr_register_mutator_class(void);
 void raidkon_ufsr_register_content_stream_class(void);
+void raidkon_ufsr_register_entity_info_class(void);
 void raidkon_ufsr_register_writer_classes(void);
+void raidkon_ufsr_register_bindings(void);
+void raidkon_ufsr_register_freelist_bindings(void);
 
 /* zend helpers */
 zend_class_entry *raidkon_ufsr_lookup_class(const char *suffix);
@@ -567,6 +627,68 @@ void raidkon_ufsr_register_fs_class(void);
 void raidkon_ufsr_attach_fs_interface(void);
 void raidkon_ufsr_minit(void);
 void raidkon_ufsr_mshutdown(void);
+bool raidkon_ufsr_mutator_write_file_content(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_resolved_entry_t *entry,
+	const char *data,
+	size_t data_len
+);
+bool raidkon_ufsr_mutator_delete_entry(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	const raidkon_ufsr_resolved_entry_t *entry
+);
+bool raidkon_ufsr_mutator_ensure_directory(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	int mode,
+	int uid,
+	int gid,
+	bool recursive
+);
+bool raidkon_ufsr_mutator_create_entry_exported(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	int child_type,
+	int mode,
+	int uid,
+	int gid,
+	zend_string *payload
+);
+bool raidkon_ufsr_mutator_mutate_metadata(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_resolved_entry_t *entry,
+	int mode,
+	int uid,
+	int gid,
+	int mtime,
+	int atime
+);
+
+bool raidkon_ufsr_zval_to_resolved_entry(zval *zv, raidkon_ufsr_resolved_entry_t *out);
+
 void raidkon_ufsr_late_minit(void);
+
+int raidkon_ufsr_fs_put_content_internal(
+	raidkon_ufsr_fs_object *fs, zend_string *internal, const char *data, size_t data_len
+);
+raidkon_ufsr_fs_object *raidkon_ufsr_fs_from_zobj(zend_object *obj);
+zend_string *raidkon_ufsr_fs_to_internal(raidkon_ufsr_fs_object *fs, zend_string *path);
+bool raidkon_ufsr_fs_resolve(
+	raidkon_ufsr_fs_object *fs, zend_string *internal, raidkon_ufsr_resolved_entry_t *out
+);
+zval *raidkon_ufsr_entity_info_create_zval(
+	zval *path_zv, zval *entry_zv, zend_string *symlink_target, bool writable, zval *out
+);
 
 #endif

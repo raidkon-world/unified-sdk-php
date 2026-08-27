@@ -271,7 +271,14 @@ bool raidkon_ufsr_superblock_write(raidkon_ufsr_image_object *img, const raidkon
 	zend_string_release(part);
 	smart_str_0(&bytes);
 
-	return raidkon_ufsr_image_write(img, 0, ZSTR_VAL(bytes.s), ZSTR_LEN(bytes.s));
+	if (!raidkon_ufsr_image_write(img, 0, ZSTR_VAL(bytes.s), ZSTR_LEN(bytes.s))) {
+		smart_str_free(&bytes);
+
+		return 0;
+	}
+	smart_str_free(&bytes);
+
+	return 1;
 }
 
 uint64_t raidkon_ufsr_superblock_data_region_start(const raidkon_ufsr_superblock_t *sb)
@@ -438,8 +445,8 @@ int raidkon_ufsr_internal_path_depth(zend_string *internal)
 
 uint64_t raidkon_ufsr_path_hash(zend_string *internal_path, uint64_t seed)
 {
-	zval func, algo, data, options, seed_key, seed_val, ret;
-	zval args[3];
+	zval func, algo, data, options, seed_key, seed_val, binary, ret;
+	zval args[4];
 	zend_string *hex;
 	uint64_t hash = 0;
 	int i;
@@ -451,10 +458,12 @@ uint64_t raidkon_ufsr_path_hash(zend_string *internal_path, uint64_t seed)
 	ZVAL_STRING(&seed_key, "seed");
 	ZVAL_LONG(&seed_val, (zend_long) seed);
 	zend_hash_update(Z_ARRVAL(options), Z_STR(seed_key), &seed_val);
+	ZVAL_FALSE(&binary);
 	ZVAL_COPY(&args[0], &algo);
 	ZVAL_COPY(&args[1], &data);
-	ZVAL_COPY(&args[2], &options);
-	if (call_user_function(CG(function_table), NULL, &func, &ret, 3, args) != SUCCESS || Z_TYPE(ret) != IS_STRING) {
+	ZVAL_COPY(&args[2], &binary);
+	ZVAL_COPY(&args[3], &options);
+	if (call_user_function(CG(function_table), NULL, &func, &ret, 4, args) != SUCCESS || Z_TYPE(ret) != IS_STRING) {
 		zval_ptr_dtor(&func);
 		zval_ptr_dtor(&algo);
 		zval_ptr_dtor(&data);
@@ -650,6 +659,7 @@ bool raidkon_ufsr_child_read(
 	int type_bytes;
 	int total_prefix;
 	uint32_t name_size;
+	const char *wire;
 
 	prefix = raidkon_ufsr_image_read(img, offset, 37);
 	if (ZSTR_LEN(prefix) < 37) {
@@ -665,31 +675,36 @@ bool raidkon_ufsr_child_read(
 		: raidkon_ufsr_clusters_file_type_bytes(clusters);
 	total_prefix = RAIDKON_UFSR_CHILD_FIXED_SIZE + type_bytes;
 	name_size = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 25);
+	zend_string_release(prefix);
 	if (name_size > 4096) {
-		zend_string_release(prefix);
 		raidkon_ufsr_throw_runtime("invalid child name size");
 
 		return 0;
 	}
-	full = raidkon_ufsr_image_read(img, offset, total_prefix + name_size);
+	full = raidkon_ufsr_image_read(img, offset, total_prefix + (int) name_size);
+	if (ZSTR_LEN(full) < (size_t) total_prefix + name_size) {
+		zend_string_release(full);
+
+		return 0;
+	}
+	wire = ZSTR_VAL(full);
 	out->offset = offset;
 	out->type = type;
-	out->create_at = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 1);
-	out->last_update_at = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 5);
-	out->atime = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 9);
-	out->ctime = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 13);
-	out->mode = raidkon_ufsr_wire_u32le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 17);
-	out->uid = raidkon_ufsr_wire_u16le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 21);
-	out->gid = raidkon_ufsr_wire_u16le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 23);
-	out->name = zend_string_init(ZSTR_VAL(full) + total_prefix, name_size, 0);
-	out->size = raidkon_ufsr_wire_u64le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 29);
+	out->create_at = raidkon_ufsr_wire_u32le(wire, ZSTR_LEN(full), 1);
+	out->last_update_at = raidkon_ufsr_wire_u32le(wire, ZSTR_LEN(full), 5);
+	out->atime = raidkon_ufsr_wire_u32le(wire, ZSTR_LEN(full), 9);
+	out->ctime = raidkon_ufsr_wire_u32le(wire, ZSTR_LEN(full), 13);
+	out->mode = raidkon_ufsr_wire_u32le(wire, ZSTR_LEN(full), 17);
+	out->uid = raidkon_ufsr_wire_u16le(wire, ZSTR_LEN(full), 21);
+	out->gid = raidkon_ufsr_wire_u16le(wire, ZSTR_LEN(full), 23);
+	out->size = raidkon_ufsr_wire_u64le(wire, ZSTR_LEN(full), 29);
 	out->cluster_type = raidkon_ufsr_wire_u_le(
-		ZSTR_VAL(prefix), ZSTR_LEN(prefix), 37,
+		wire, ZSTR_LEN(full), 37,
 		type == RAIDKON_UFSR_CHILD_TYPE_DIR ? clusters->dun_bits : clusters->fun_bits
 	);
-	out->pages = raidkon_ufsr_wire_u16le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 37 + type_bytes);
-	out->content_offset = raidkon_ufsr_wire_u64le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 39 + type_bytes);
-	zend_string_release(prefix);
+	out->pages = raidkon_ufsr_wire_u16le(wire, ZSTR_LEN(full), 37 + type_bytes);
+	out->content_offset = raidkon_ufsr_wire_u64le(wire, ZSTR_LEN(full), 39 + type_bytes);
+	out->name = zend_string_init(wire + total_prefix, name_size, 0);
 	zend_string_release(full);
 
 	return 1;
@@ -736,6 +751,8 @@ zend_string *raidkon_ufsr_child_encode(
 		smart_str_appendl(&out, ZSTR_VAL(parts[i]), ZSTR_LEN(parts[i]));
 		zend_string_release(parts[i]);
 	}
+	smart_str_appendl(&out, ZSTR_VAL(parts[10]), ZSTR_LEN(parts[10]));
+	zend_string_release(parts[10]);
 	smart_str_appendl(&out, ZSTR_VAL(parts[11]), ZSTR_LEN(parts[11]));
 	zend_string_release(parts[11]);
 	{
@@ -745,6 +762,58 @@ zend_string *raidkon_ufsr_child_encode(
 	}
 	smart_str_appendl(&out, ZSTR_VAL(name), ZSTR_LEN(name));
 	smart_str_0(&out);
+
+	return out.s;
+}
+
+zend_string *raidkon_ufsr_child_encode_state(
+	const raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_child_record_t *child,
+	uint64_t size,
+	int cluster_type,
+	int pages,
+	uint64_t content_offset
+)
+{
+	int type_bytes = child->type == RAIDKON_UFSR_CHILD_TYPE_DIR
+		? raidkon_ufsr_clusters_dir_type_bytes(clusters)
+		: raidkon_ufsr_clusters_file_type_bytes(clusters);
+	int bits = child->type == RAIDKON_UFSR_CHILD_TYPE_DIR ? clusters->dun_bits : clusters->fun_bits;
+	uint8_t flags = (uint8_t) ((child->type & 3) | (child->deleted ? 4 : 0));
+	zend_string *parts[12];
+	smart_str out = {0};
+	int now = (int) time(NULL);
+	int i;
+
+	parts[0] = raidkon_ufsr_wire_pack_u8((int) flags);
+	parts[1] = raidkon_ufsr_wire_pack_u32le((int) child->create_at);
+	parts[2] = raidkon_ufsr_wire_pack_u32le(now);
+	parts[3] = raidkon_ufsr_wire_pack_u32le((int) child->atime);
+	parts[4] = raidkon_ufsr_wire_pack_u32le(now);
+	parts[5] = raidkon_ufsr_wire_pack_u32le((int) child->mode);
+	parts[6] = raidkon_ufsr_wire_pack_u16le(child->uid);
+	parts[7] = raidkon_ufsr_wire_pack_u16le(child->gid);
+	parts[8] = raidkon_ufsr_wire_pack_u32le((int) ZSTR_LEN(child->name));
+	parts[9] = raidkon_ufsr_wire_pack_u64le(size);
+	parts[10] = raidkon_ufsr_wire_pack_u(bits, cluster_type);
+	parts[11] = raidkon_ufsr_wire_pack_u16le(pages);
+	for (i = 0; i < 10; i++) {
+		smart_str_appendl(&out, ZSTR_VAL(parts[i]), ZSTR_LEN(parts[i]));
+		zend_string_release(parts[i]);
+	}
+	smart_str_appendl(&out, ZSTR_VAL(parts[10]), ZSTR_LEN(parts[10]));
+	zend_string_release(parts[10]);
+	smart_str_appendl(&out, ZSTR_VAL(parts[11]), ZSTR_LEN(parts[11]));
+	zend_string_release(parts[11]);
+	{
+		zend_string *co = raidkon_ufsr_wire_pack_u64le(content_offset);
+
+		smart_str_appendl(&out, ZSTR_VAL(co), ZSTR_LEN(co));
+		zend_string_release(co);
+	}
+	smart_str_appendl(&out, ZSTR_VAL(child->name), ZSTR_LEN(child->name));
+	smart_str_0(&out);
+	(void) type_bytes;
 
 	return out.s;
 }
@@ -820,6 +889,38 @@ bool raidkon_ufsr_zval_to_clusters(zval *zv, raidkon_ufsr_clusters_t *out)
 	out->fun_bits = raidkon_ufsr_bits_for_count(out->file_count);
 
 	return 1;
+}
+
+zval *raidkon_ufsr_clusters_to_zval(const raidkon_ufsr_clusters_t *clusters, zval *out)
+{
+	zval dir_arr, file_arr;
+	int i;
+
+	array_init(&dir_arr);
+	for (i = 0; i < clusters->dir_count; i++) {
+		add_next_index_long(&dir_arr, clusters->dir_sizes_kib[i]);
+	}
+	array_init(&file_arr);
+	for (i = 0; i < clusters->file_count; i++) {
+		add_next_index_long(&file_arr, clusters->file_sizes_kib[i]);
+	}
+	object_init_ex(out, raidkon_ufsr_clusters_ce);
+	zend_update_property(
+		raidkon_ufsr_clusters_ce, Z_OBJ_P(out), "dirSizesKib", sizeof("dirSizesKib") - 1, &dir_arr
+	);
+	zend_update_property(
+		raidkon_ufsr_clusters_ce, Z_OBJ_P(out), "fileSizesKib", sizeof("fileSizesKib") - 1, &file_arr
+	);
+	zend_update_property_long(
+		raidkon_ufsr_clusters_ce, Z_OBJ_P(out), "dunBits", sizeof("dunBits") - 1, clusters->dun_bits
+	);
+	zend_update_property_long(
+		raidkon_ufsr_clusters_ce, Z_OBJ_P(out), "funBits", sizeof("funBits") - 1, clusters->fun_bits
+	);
+	zval_ptr_dtor(&dir_arr);
+	zval_ptr_dtor(&file_arr);
+
+	return out;
 }
 
 zval *raidkon_ufsr_superblock_to_zval(const raidkon_ufsr_superblock_t *sb, zval *out)

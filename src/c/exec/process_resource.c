@@ -58,6 +58,11 @@ static bool raidkon_unified_process_invoke(
 	zval *arg2
 )
 {
+	if (!handler) {
+		ZVAL_UNDEF(retval);
+		return 0;
+	}
+
 	raidkon_unified_bootstrap_spl_classes();
 
 	ZVAL_UNDEF(retval);

@@ -18,6 +18,7 @@ PHP_INI_BEGIN()
 	STD_PHP_INI_ENTRY("fs.alias.name", "", PHP_INI_ALL, OnUpdateString, alias_name, zend_raidkon_unified_globals, raidkon_unified_globals)
 	STD_PHP_INI_ENTRY("fs.alias.dest", "", PHP_INI_ALL, OnUpdateString, alias_dest, zend_raidkon_unified_globals, raidkon_unified_globals)
 	STD_PHP_INI_ENTRY("fs.auto_bootstrap", "0", PHP_INI_ALL, OnUpdateString, auto_bootstrap, zend_raidkon_unified_globals, raidkon_unified_globals)
+	STD_PHP_INI_ENTRY("fs.chdir", "", PHP_INI_ALL, OnUpdateString, fs_chdir, zend_raidkon_unified_globals, raidkon_unified_globals)
 PHP_INI_END()
 
 void raidkon_unified_fs_php_ini_ginit(zend_raidkon_unified_globals *globals)
@@ -28,6 +29,7 @@ void raidkon_unified_fs_php_ini_ginit(zend_raidkon_unified_globals *globals)
 	globals->alias_name = NULL;
 	globals->alias_dest = NULL;
 	globals->auto_bootstrap = NULL;
+	globals->fs_chdir = NULL;
 }
 
 void raidkon_unified_fs_php_ini(int module_number, int module_type)

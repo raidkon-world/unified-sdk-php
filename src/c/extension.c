@@ -56,8 +56,8 @@ PHP_MINIT_FUNCTION(raidkon_unified)
 	raidkon_unified_async_minit(module_number, type);
 	raidkon_unified_http_minit();
 	raidkon_unified_fs_minit(module_number, type);
-	raidkon_unified_exec_minit(module_number, type);
 	raidkon_unified_stream_minit(module_number, type);
+	raidkon_unified_exec_minit(module_number, type);
 	raidkon_ufsr_late_minit();
 	raidkon_unified_spl_fs_polyfill_late_minit();
 	/* invoke/dispatch/func: RINIT guarded bootstrap (fs/bootstrap.c) */
@@ -91,6 +91,7 @@ PHP_RSHUTDOWN_FUNCTION(raidkon_unified)
 {
 	raidkon_async_rshutdown();
 	raidkon_unified_http_rshutdown();
+	raidkon_unified_exec_rshutdown();
 	raidkon_unified_service_bridge_rshutdown();
 	raidkon_unified_fs_rshutdown();
 	return SUCCESS;

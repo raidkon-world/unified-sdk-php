@@ -1,0 +1,22 @@
+#ifndef RAIDKON_UNIFIED_EXEC_PARSER_H
+#define RAIDKON_UNIFIED_EXEC_PARSER_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_exec_parser_part_ce;
+extern zend_class_entry *raidkon_unified_exec_parser_combinate_ce;
+extern zend_class_entry *raidkon_unified_exec_parser_command_ce;
+extern zend_class_entry *raidkon_unified_exec_parser_operator_ce;
+extern zend_class_entry *raidkon_unified_exec_parser_command_parser_ce;
+extern zend_class_entry *raidkon_unified_exec_parser_execute_parser_ce;
+extern zend_class_entry *raidkon_unified_exec_command_tree_ce;
+extern zend_class_entry *raidkon_unified_exec_parse_command_registry_ce;
+extern zend_class_entry *raidkon_unified_exec_php_command_ce;
+
+void raidkon_unified_exec_parser_minit(void);
+void raidkon_unified_exec_parser_mshutdown(void);
+void raidkon_unified_exec_parser_rshutdown(void);
+zend_object *raidkon_exec_create_php_command_from_raw(zend_string *raw);
+void raidkon_exec_php_command_apply_direct_argv(zend_object *cmd, zval *argv);
+
+#endif

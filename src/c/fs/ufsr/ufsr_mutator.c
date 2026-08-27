@@ -7,6 +7,7 @@
 #include "Zend/zend_smart_str.h"
 #include <fcntl.h>
 #include <unistd.h>
+#include <time.h>
 
 zend_class_entry *raidkon_ufsr_image_mutator_ce;
 
@@ -46,6 +47,23 @@ static void raidkon_ufsr_mutator_refresh(raidkon_ufsr_image_mutator_object *m)
 	raidkon_ufsr_superblock_read(m->image, &m->superblock);
 	raidkon_ufsr_clusters_free(&m->clusters);
 	raidkon_ufsr_clusters_from_image(m->image, &m->superblock, &m->clusters);
+}
+
+static void raidkon_ufsr_mutator_init_stack(
+	raidkon_ufsr_image_mutator_object *m,
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_superblock_t *sb
+)
+{
+	memset(m, 0, sizeof(*m));
+	m->image = img;
+	m->superblock = *sb;
+	raidkon_ufsr_clusters_from_image(img, &m->superblock, &m->clusters);
+}
+
+static void raidkon_ufsr_mutator_deinit_stack(raidkon_ufsr_image_mutator_object *m)
+{
+	raidkon_ufsr_clusters_free(&m->clusters);
 }
 
 static uint64_t raidkon_ufsr_mutator_allocate_payload_page(
@@ -201,6 +219,344 @@ static bool raidkon_ufsr_mutator_create_entry_impl(
 	return 1;
 }
 
+static bool raidkon_ufsr_mutator_with_lock(
+	raidkon_ufsr_image_mutator_object *m,
+	bool (*fn)(raidkon_ufsr_image_mutator_object *m, void *ctx),
+	void *ctx
+)
+{
+	int attempt;
+
+	for (attempt = 0; attempt < 40; attempt++) {
+		if (raidkon_ufsr_image_flock(m->image, LOCK_EX | LOCK_NB)) {
+			bool ok = fn(m, ctx);
+
+			raidkon_ufsr_image_sync(m->image);
+			raidkon_ufsr_image_flock(m->image, LOCK_UN);
+			raidkon_ufsr_sidecar_cleanup_locks(m->image, &m->clusters, &m->superblock);
+			raidkon_ufsr_mutator_refresh(m);
+
+			return ok;
+		}
+		usleep((useconds_t)(50000 * (1 << (attempt < 6 ? attempt : 6))));
+		raidkon_ufsr_mutator_refresh(m);
+	}
+	raidkon_ufsr_throw_runtime("cannot lock UFSR image");
+
+	return 0;
+}
+
+static bool raidkon_ufsr_mutator_write_file_content_impl(raidkon_ufsr_image_mutator_object *m, void *raw_ctx)
+{
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		const char *data;
+		size_t len;
+	} *ctx = raw_ctx;
+
+	raidkon_ufsr_payload_plan_t plan;
+
+	memset(&plan, 0, sizeof(plan));
+	if (!raidkon_ufsr_payload_rewrite_existing(m->image, &m->clusters, &m->superblock, ctx->entry, ctx->data, ctx->len, &plan)) {
+		return 0;
+	}
+	raidkon_ufsr_payload_plan_free(&plan);
+
+	return raidkon_ufsr_child_patch_times(m->image, ctx->entry->child_offset, (int) time(NULL), (int) time(NULL), (int) time(NULL));
+}
+
+bool raidkon_ufsr_mutator_write_file_content(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_resolved_entry_t *entry,
+	const char *data,
+	size_t len
+)
+{
+	raidkon_ufsr_image_mutator_object m;
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		const char *data;
+		size_t len;
+	} ctx = { (raidkon_ufsr_resolved_entry_t *) entry, data, len };
+
+	(void) clusters;
+	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+
+	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_write_file_content_impl, &ctx)) {
+		raidkon_ufsr_mutator_deinit_stack(&m);
+
+		return 0;
+	}
+	*sb = m.superblock;
+	raidkon_ufsr_mutator_deinit_stack(&m);
+
+	return 1;
+}
+
+static bool raidkon_ufsr_mutator_delete_entry_impl(raidkon_ufsr_image_mutator_object *m, void *raw_ctx)
+{
+	struct {
+		zend_string *internal_path;
+		raidkon_ufsr_resolved_entry_t *entry;
+	} *ctx = raw_ctx;
+	raidkon_ufsr_child_record_t child;
+	int page_type;
+	zval names;
+
+	if (ctx->entry->type == RAIDKON_UFSR_CHILD_TYPE_DIR) {
+		array_init(&names);
+		raidkon_ufsr_directory_list_active_child_names(m->image, &m->clusters, ctx->entry->content_offset, &names);
+		if (zend_hash_num_elements(Z_ARRVAL(names)) > 0) {
+			zval_ptr_dtor(&names);
+			raidkon_ufsr_throw_runtime("ENOTEMPTY");
+
+			return 0;
+		}
+		zval_ptr_dtor(&names);
+	}
+	if (!raidkon_ufsr_child_read(m->image, &m->clusters, ctx->entry->child_offset, &child)) {
+		return 0;
+	}
+	page_type = ctx->entry->type == RAIDKON_UFSR_CHILD_TYPE_DIR
+		? RAIDKON_UFSR_PAGE_TYPE_DIR
+		: (ctx->entry->type == RAIDKON_UFSR_CHILD_TYPE_SYMLINK ? RAIDKON_UFSR_PAGE_TYPE_SYMLINK : RAIDKON_UFSR_PAGE_TYPE_FILE);
+	raidkon_ufsr_freelist_release_chain(
+		m->image, &m->clusters, &m->superblock, ctx->entry->content_offset,
+		child.pages, page_type, child.cluster_type
+	);
+	raidkon_ufsr_child_record_free(&child);
+	if (!raidkon_ufsr_child_patch_deleted(m->image, ctx->entry->child_offset, 1)) {
+		return 0;
+	}
+
+	return raidkon_ufsr_index_remove(m->image, &m->clusters, &m->superblock, ctx->internal_path);
+}
+
+bool raidkon_ufsr_mutator_delete_entry(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	const raidkon_ufsr_resolved_entry_t *entry
+)
+{
+	raidkon_ufsr_image_mutator_object m;
+	struct {
+		zend_string *internal_path;
+		raidkon_ufsr_resolved_entry_t *entry;
+	} ctx = { internal_path, (raidkon_ufsr_resolved_entry_t *) entry };
+
+	(void) clusters;
+	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+
+	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_delete_entry_impl, &ctx)) {
+		raidkon_ufsr_mutator_deinit_stack(&m);
+
+		return 0;
+	}
+	*sb = m.superblock;
+	raidkon_ufsr_mutator_deinit_stack(&m);
+
+	return 1;
+}
+
+static bool raidkon_ufsr_mutator_ensure_directory_impl(raidkon_ufsr_image_mutator_object *m, void *raw_ctx)
+{
+	struct {
+		zend_string *internal_path;
+		int mode;
+		int uid;
+		int gid;
+		bool recursive;
+	} *ctx = raw_ctx;
+	bool trusted = 1;
+	raidkon_ufsr_resolved_entry_t existing;
+
+	if (ZSTR_LEN(ctx->internal_path) == 0) {
+		return 1;
+	}
+	if (raidkon_ufsr_path_resolve(m->image, &m->superblock, &m->clusters, ctx->internal_path, &trusted, 1, &existing)) {
+		if (existing.type != RAIDKON_UFSR_CHILD_TYPE_DIR) {
+			raidkon_ufsr_resolved_entry_free(&existing);
+			raidkon_ufsr_throw_runtime("EEXIST");
+
+			return 0;
+		}
+		raidkon_ufsr_resolved_entry_free(&existing);
+
+		return 1;
+	}
+	if (ctx->recursive) {
+		zend_string *parent = raidkon_ufsr_internal_path_dirname(ctx->internal_path);
+
+		if (ZSTR_LEN(parent) > 0) {
+			struct {
+				zend_string *internal_path;
+				int mode;
+				int uid;
+				int gid;
+				bool recursive;
+			} parent_ctx = { parent, ctx->mode, ctx->uid, ctx->gid, 1 };
+
+			if (!raidkon_ufsr_mutator_ensure_directory_impl(m, &parent_ctx)) {
+				zend_string_release(parent);
+
+				return 0;
+			}
+		}
+		zend_string_release(parent);
+	}
+
+	return raidkon_ufsr_mutator_create_entry_impl(m, ctx->internal_path, RAIDKON_UFSR_CHILD_TYPE_DIR, ctx->mode, ctx->uid, ctx->gid, ZSTR_EMPTY_ALLOC());
+}
+
+bool raidkon_ufsr_mutator_ensure_directory(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	int mode,
+	int uid,
+	int gid,
+	bool recursive
+)
+{
+	raidkon_ufsr_image_mutator_object m;
+	struct {
+		zend_string *internal_path;
+		int mode;
+		int uid;
+		int gid;
+		bool recursive;
+	} ctx = { internal_path, mode, uid, gid, recursive };
+
+	(void) clusters;
+	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+
+	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_ensure_directory_impl, &ctx)) {
+		raidkon_ufsr_mutator_deinit_stack(&m);
+
+		return 0;
+	}
+	*sb = m.superblock;
+	raidkon_ufsr_mutator_deinit_stack(&m);
+
+	return 1;
+}
+
+static bool raidkon_ufsr_mutator_mutate_metadata_impl(raidkon_ufsr_image_mutator_object *m, void *raw_ctx)
+{
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		int mode;
+		int uid;
+		int gid;
+		int mtime;
+		int atime;
+	} *ctx = raw_ctx;
+
+	if (!raidkon_ufsr_child_patch_mode_owner(
+		m->image, ctx->entry->child_offset, ctx->mode, ctx->uid, ctx->gid
+	)) {
+		return 0;
+	}
+
+	return raidkon_ufsr_child_patch_times(
+		m->image, ctx->entry->child_offset, ctx->mtime, ctx->atime, (int) time(NULL)
+	);
+}
+
+bool raidkon_ufsr_mutator_mutate_metadata(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_resolved_entry_t *entry,
+	int mode,
+	int uid,
+	int gid,
+	int mtime,
+	int atime
+)
+{
+	raidkon_ufsr_image_mutator_object m;
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		int mode;
+		int uid;
+		int gid;
+		int mtime;
+		int atime;
+	} ctx = {
+		(raidkon_ufsr_resolved_entry_t *) entry,
+		mode, uid, gid, mtime, atime
+	};
+
+	(void) clusters;
+	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+
+	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_mutate_metadata_impl, &ctx)) {
+		raidkon_ufsr_mutator_deinit_stack(&m);
+
+		return 0;
+	}
+	*sb = m.superblock;
+	raidkon_ufsr_mutator_deinit_stack(&m);
+
+	return 1;
+}
+
+static bool raidkon_ufsr_mutator_create_entry_wrapper(raidkon_ufsr_image_mutator_object *m, void *raw_ctx)
+{
+	struct {
+		zend_string *internal_path;
+		int child_type;
+		int mode;
+		int uid;
+		int gid;
+		zend_string *payload;
+	} *ctx = raw_ctx;
+
+	return raidkon_ufsr_mutator_create_entry_impl(
+		m, ctx->internal_path, ctx->child_type, ctx->mode, ctx->uid, ctx->gid, ctx->payload
+	);
+}
+
+bool raidkon_ufsr_mutator_create_entry_exported(
+	raidkon_ufsr_image_object *img,
+	raidkon_ufsr_superblock_t *sb,
+	raidkon_ufsr_clusters_t *clusters,
+	zend_string *internal_path,
+	int child_type,
+	int mode,
+	int uid,
+	int gid,
+	zend_string *payload
+)
+{
+	raidkon_ufsr_image_mutator_object m;
+	struct {
+		zend_string *internal_path;
+		int child_type;
+		int mode;
+		int uid;
+		int gid;
+		zend_string *payload;
+	} ctx = { internal_path, child_type, mode, uid, gid, payload };
+	bool ok;
+
+	(void) clusters;
+	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	ok = raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_create_entry_wrapper, &ctx);
+	if (ok) {
+		*sb = m.superblock;
+	}
+	raidkon_ufsr_mutator_deinit_stack(&m);
+
+	return ok;
+}
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_ufsr_mutator_construct, 0, 0, 1)
 	ZEND_ARG_OBJ_INFO(0, image, raidkon\\unified\\fs\\provider\\ufsr\\Image, 0)
 ZEND_END_ARG_INFO()
@@ -264,9 +620,163 @@ PHP_METHOD(raidkon_ufsr_image_mutator, createEntry)
 	RETURN_THROWS();
 }
 
+PHP_METHOD(raidkon_ufsr_image_mutator, superblock)
+{
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+
+	raidkon_ufsr_superblock_to_zval(&m->superblock, return_value);
+}
+
+PHP_METHOD(raidkon_ufsr_image_mutator, refresh)
+{
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+
+	raidkon_ufsr_mutator_refresh(m);
+}
+
+PHP_METHOD(raidkon_ufsr_image_mutator, writeFileContent)
+{
+	zend_string *internal_path, *data;
+	zval *entry_zv;
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+	raidkon_ufsr_resolved_entry_t entry;
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		const char *data;
+		size_t len;
+	} ctx;
+
+	ZEND_PARSE_PARAMETERS_START(3, 3)
+		Z_PARAM_STR(internal_path)
+		Z_PARAM_ZVAL(entry_zv)
+		Z_PARAM_STR(data)
+	ZEND_PARSE_PARAMETERS_END();
+
+	(void) internal_path;
+	if (!raidkon_ufsr_zval_to_resolved_entry(entry_zv, &entry)) {
+		RETURN_THROWS();
+	}
+	ctx.entry = &entry;
+	ctx.data = ZSTR_VAL(data);
+	ctx.len = ZSTR_LEN(data);
+	if (!raidkon_ufsr_mutator_with_lock(m, raidkon_ufsr_mutator_write_file_content_impl, &ctx)) {
+		raidkon_ufsr_resolved_entry_free(&entry);
+		RETURN_THROWS();
+	}
+	raidkon_ufsr_resolved_entry_free(&entry);
+}
+
+PHP_METHOD(raidkon_ufsr_image_mutator, deleteEntry)
+{
+	zend_string *internal_path;
+	zval *entry_zv;
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+	raidkon_ufsr_resolved_entry_t entry;
+	struct {
+		zend_string *internal_path;
+		raidkon_ufsr_resolved_entry_t *entry;
+	} ctx;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_STR(internal_path)
+		Z_PARAM_ZVAL(entry_zv)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!raidkon_ufsr_zval_to_resolved_entry(entry_zv, &entry)) {
+		RETURN_THROWS();
+	}
+	ctx.internal_path = internal_path;
+	ctx.entry = &entry;
+	if (!raidkon_ufsr_mutator_with_lock(m, raidkon_ufsr_mutator_delete_entry_impl, &ctx)) {
+		raidkon_ufsr_resolved_entry_free(&entry);
+		RETURN_THROWS();
+	}
+	raidkon_ufsr_resolved_entry_free(&entry);
+}
+
+PHP_METHOD(raidkon_ufsr_image_mutator, ensureDirectory)
+{
+	zend_string *internal_path;
+	zend_long mode, uid, gid;
+	bool recursive = 0;
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+	struct {
+		zend_string *internal_path;
+		int mode;
+		int uid;
+		int gid;
+		bool recursive;
+	} ctx;
+
+	ZEND_PARSE_PARAMETERS_START(4, 5)
+		Z_PARAM_STR(internal_path)
+		Z_PARAM_LONG(mode)
+		Z_PARAM_LONG(uid)
+		Z_PARAM_LONG(gid)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_BOOL(recursive)
+	ZEND_PARSE_PARAMETERS_END();
+
+	ctx.internal_path = internal_path;
+	ctx.mode = (int) mode;
+	ctx.uid = (int) uid;
+	ctx.gid = (int) gid;
+	ctx.recursive = recursive;
+	if (!raidkon_ufsr_mutator_with_lock(m, raidkon_ufsr_mutator_ensure_directory_impl, &ctx)) {
+		RETURN_THROWS();
+	}
+}
+
+PHP_METHOD(raidkon_ufsr_image_mutator, mutateMetadata)
+{
+	zval *entry_zv;
+	zend_long mode = -1, uid = -1, gid = -1, mtime = -1, atime = -1;
+	raidkon_ufsr_image_mutator_object *m = raidkon_ufsr_mutator_from_obj(Z_OBJ_P(getThis()));
+	raidkon_ufsr_resolved_entry_t entry;
+	struct {
+		raidkon_ufsr_resolved_entry_t *entry;
+		int mode;
+		int uid;
+		int gid;
+		int mtime;
+		int atime;
+	} ctx;
+
+	ZEND_PARSE_PARAMETERS_START(1, 6)
+		Z_PARAM_ZVAL(entry_zv)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(mode)
+		Z_PARAM_LONG(uid)
+		Z_PARAM_LONG(gid)
+		Z_PARAM_LONG(mtime)
+		Z_PARAM_LONG(atime)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!raidkon_ufsr_zval_to_resolved_entry(entry_zv, &entry)) {
+		RETURN_THROWS();
+	}
+	ctx.entry = &entry;
+	ctx.mode = (int) mode;
+	ctx.uid = (int) uid;
+	ctx.gid = (int) gid;
+	ctx.mtime = (int) mtime;
+	ctx.atime = (int) atime;
+	if (!raidkon_ufsr_mutator_with_lock(m, raidkon_ufsr_mutator_mutate_metadata_impl, &ctx)) {
+		raidkon_ufsr_resolved_entry_free(&entry);
+		RETURN_THROWS();
+	}
+	raidkon_ufsr_resolved_entry_free(&entry);
+}
+
 static const zend_function_entry raidkon_ufsr_mutator_methods[] = {
 	ZEND_ME(raidkon_ufsr_image_mutator, __construct, arginfo_raidkon_ufsr_mutator_construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(raidkon_ufsr_image_mutator, createEntry, arginfo_raidkon_ufsr_mutator_createEntry, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, superblock, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, refresh, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, writeFileContent, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, deleteEntry, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, ensureDirectory, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, mutateMetadata, NULL, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 

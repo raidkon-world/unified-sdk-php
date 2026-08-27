@@ -2,6 +2,7 @@
 #define RAIDKON_SPL_FS_COMMON_H
 
 #include "php.h"
+#include "../../raidkon_php_compat.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_enum.h"
 #include "Zend/zend_interfaces.h"

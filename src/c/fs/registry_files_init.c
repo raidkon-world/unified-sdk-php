@@ -8,6 +8,7 @@
 
 #include "registry_files_init.h"
 #include "../spl/fs/fs.h"
+#include "../raidkon_php_compat.h"
 #include "Zend/zend_API.h"
 #include "Zend/zend_interfaces.h"
 #include "Zend/zend_exceptions.h"
@@ -48,7 +49,7 @@ static zend_result raidkon_fs_registry_files_init_call_void_1(
 {
 	zval ret;
 
-	zend_call_method_with_1_params(obj, obj->ce, NULL, method, &ret, arg0);
+	raidkon_zend_call_method_with_1_params(obj, obj->ce, NULL, method, &ret, arg0);
 	zval_ptr_dtor(&ret);
 	if (EG(exception)) {
 		return FAILURE;
@@ -66,7 +67,7 @@ static zend_result raidkon_fs_registry_files_init_call_void_2(
 {
 	zval ret;
 
-	zend_call_method_with_2_params(obj, obj->ce, NULL, method, &ret, arg0, arg1);
+	raidkon_zend_call_method_with_2_params(obj, obj->ce, NULL, method, &ret, arg0, arg1);
 	zval_ptr_dtor(&ret);
 	if (EG(exception)) {
 		return FAILURE;
@@ -110,7 +111,7 @@ static zend_result raidkon_fs_registry_files_init_apply_entry(zend_object *fs, z
 	zend_long uid, gid, mode;
 	bool is_dir;
 
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(entry_zv), Z_OBJCE_P(entry_zv), NULL, "getPath", &path_zv
 	);
 	if (EG(exception) || Z_TYPE(path_zv) != IS_STRING) {
@@ -118,16 +119,16 @@ static zend_result raidkon_fs_registry_files_init_apply_entry(zend_object *fs, z
 		return FAILURE;
 	}
 
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(entry_zv), Z_OBJCE_P(entry_zv), NULL, "getUid", &uid_zv
 	);
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(entry_zv), Z_OBJCE_P(entry_zv), NULL, "getGid", &gid_zv
 	);
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(entry_zv), Z_OBJCE_P(entry_zv), NULL, "getMode", &mode_zv
 	);
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(entry_zv), Z_OBJCE_P(entry_zv), NULL, "isDir", &is_dir_zv
 	);
 	if (EG(exception)
@@ -150,7 +151,7 @@ static zend_result raidkon_fs_registry_files_init_apply_entry(zend_object *fs, z
 
 	{
 		zval root_zv, ret;
-		zend_call_method_with_0_params(fs, fs->ce, NULL, "getRootDir", &root_zv);
+		raidkon_zend_call_method_with_0_params(fs, fs->ce, NULL, "getRootDir", &root_zv);
 		if (EG(exception) || Z_TYPE(root_zv) != IS_STRING) {
 			zval_ptr_dtor(&path_zv);
 			zval_ptr_dtor(&uid_zv);
@@ -230,7 +231,7 @@ zend_result raidkon_fs_registry_files_init_apply(zend_object *fs, zval *registry
 		return FAILURE;
 	}
 
-	zend_call_method_with_0_params(fs, fs->ce, NULL, "getRootDir", &root_zv);
+	raidkon_zend_call_method_with_0_params(fs, fs->ce, NULL, "getRootDir", &root_zv);
 	if (EG(exception) || Z_TYPE(root_zv) != IS_STRING) {
 		zval_ptr_dtor(&root_zv);
 		return FAILURE;
@@ -242,7 +243,7 @@ zend_result raidkon_fs_registry_files_init_apply(zend_object *fs, zval *registry
 	}
 	zval_ptr_dtor(&root_zv);
 
-	zend_call_method_with_0_params(
+	raidkon_zend_call_method_with_0_params(
 		Z_OBJ_P(registry), Z_OBJCE_P(registry), NULL, "all", &entries_zv
 	);
 	if (EG(exception) || Z_TYPE(entries_zv) != IS_ARRAY) {

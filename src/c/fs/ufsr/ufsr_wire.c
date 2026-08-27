@@ -12,7 +12,7 @@ uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int offset)
 		return 0;
 	}
 
-	return (uint8_t) bytes[offset];
+	return (uint8_t) ((unsigned char) bytes[offset]);
 }
 
 uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int offset)
@@ -21,7 +21,8 @@ uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int offset)
 		return 0;
 	}
 
-	return (uint16_t) bytes[offset] | ((uint16_t) bytes[offset + 1] << 8);
+	return (uint16_t) (unsigned char) bytes[offset]
+		| ((uint16_t) (unsigned char) bytes[offset + 1] << 8);
 }
 
 uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int offset)
@@ -30,10 +31,10 @@ uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int offset)
 		return 0;
 	}
 
-	return (uint32_t) bytes[offset]
-		| ((uint32_t) bytes[offset + 1] << 8)
-		| ((uint32_t) bytes[offset + 2] << 16)
-		| ((uint32_t) bytes[offset + 3] << 24);
+	return (uint32_t) (unsigned char) bytes[offset]
+		| ((uint32_t) (unsigned char) bytes[offset + 1] << 8)
+		| ((uint32_t) (unsigned char) bytes[offset + 2] << 16)
+		| ((uint32_t) (unsigned char) bytes[offset + 3] << 24);
 }
 
 uint64_t raidkon_ufsr_wire_u64le(const char *bytes, size_t len, int offset)
@@ -122,7 +123,7 @@ int raidkon_ufsr_wire_u_le(const char *bytes, size_t len, int offset, int bits)
 		if ((size_t) offset + i >= len) {
 			break;
 		}
-		value |= (int) bytes[offset + i] << (8 * i);
+		value |= (int) (unsigned char) bytes[offset + i] << (8 * i);
 	}
 
 	return value;

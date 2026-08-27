@@ -1,25 +1,9 @@
 <?php
 declare(strict_types=1);
 
-$inc = \dirname(__DIR__, 2) . '/src/inc/';
-$modules = [
-	'async/exceptions/AsyncException.php',
-	'async/exceptions/TimeoutException.php',
-	'async/exceptions/CallCancelledException.php',
-	'async/interfaces/PromiseInterface.inc',
-	'async/interfaces/CallPromiseInterface.inc',
-	'async/PromiseSettledResult.inc',
-	'polyfill/async/EventLoop.inc',
-	'polyfill/async/Promise.inc',
-	'polyfill/async/await.inc',
-	'polyfill/async/async.inc',
-	'async/sleep.inc',
-	'async/timeout.inc',
-];
+require_once __DIR__ . '/../require_extension.php';
 
-foreach ($modules as $module) {
-	require $inc . $module;
-}
+raidkon_unified_tests_require_extension('raidkon\\unified\\polyfill\\async\\Promise');
 
 function test(): void
 {

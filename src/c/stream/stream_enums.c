@@ -21,7 +21,6 @@ static void raidkon_unified_stream_register_string_enum_case(
 
 	ZVAL_STR(&backing, str);
 	zend_enum_add_case_cstr(ce, case_name, &backing);
-	zend_string_release(str);
 }
 
 static bool raidkon_unified_stream_type_value_is_io(const char *value)

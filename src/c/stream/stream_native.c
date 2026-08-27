@@ -54,6 +54,30 @@ static void raidkon_unified_reset_last_error(void)
 	PG(last_error_type) = 0;
 }
 
+static bool raidkon_unified_stream_select_empty_arrays_value_error(void)
+{
+	zval *message;
+
+	if (!EG(exception) || !zend_ce_value_error
+		|| !instanceof_function(EG(exception)->ce, zend_ce_value_error)) {
+		return 0;
+	}
+
+	message = zend_read_property(
+		zend_ce_value_error,
+		EG(exception),
+		"message",
+		sizeof("message") - 1,
+		1,
+		NULL
+	);
+	if (!message || Z_TYPE_P(message) != IS_STRING) {
+		return 0;
+	}
+
+	return strstr(Z_STRVAL_P(message), "No stream arrays were passed") != NULL;
+}
+
 static zend_result raidkon_unified_stream_native_call_select(
 	zval *args,
 	uint32_t num_args,
@@ -73,9 +97,26 @@ static zend_result raidkon_unified_stream_native_call_select(
 			EG(error_reporting) = old_reporting;
 		} zend_catch {
 			EG(error_reporting) = old_reporting;
+			if (raidkon_unified_stream_select_empty_arrays_value_error()) {
+				zend_clear_exception();
+				ZVAL_FALSE(return_value);
+				result = SUCCESS;
+				break;
+			}
 			zval_ptr_dtor(&func_zv);
 			zend_bailout();
 		} zend_end_try();
+
+		if (raidkon_unified_stream_select_empty_arrays_value_error()) {
+			zend_clear_exception();
+			ZVAL_FALSE(return_value);
+			result = SUCCESS;
+			break;
+		}
+
+		if (result != SUCCESS) {
+			break;
+		}
 
 		if (Z_TYPE_P(return_value) != IS_FALSE) {
 			break;

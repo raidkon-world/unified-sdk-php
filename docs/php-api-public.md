@@ -1,8 +1,8 @@
 # Unified PHP API — публичный справочник
 
-Публичный PHP API расширения **raidkon-unified** (`ext/raidkon-unified/sdk/php/src/inc/`). Сигнатуры без тел реализации.
+Публичный PHP API расширения **raidkon-unified** (`reference/php-inc/` — эталон; runtime — C `.so`). Сигнатуры без тел реализации.
 
-**Исходники:** `ext/raidkon-unified/sdk/php/src/inc/`
+**Эталон:** `ext/raidkon-unified/sdk/php/reference/php-inc/`
 
 **Связанные документы:** [README.md](README.md) · [polyfill.md](polyfill.md) · [php-api-inner.md](php-api-inner.md) · [architecture.md](../../../docs/fs/architecture.md) · [c-api.md](c-api.md)
 
@@ -12,7 +12,7 @@
 
 ## Обзор namespace
 
-| Namespace | Назначение | Исходник в `src/inc/` |
+| Namespace | Назначение | Эталон в `reference/php-inc/` |
 |-----------|------------|-------------------|
 | `raidkon\unified\fs` | OOP FS API и реестры (`Path`, `Finder`, `AliasRegistry`, `FsRegistry`) | `fs/*.inc`, `fs/interface/*.php` |
 | `raidkon\unified\exec` | Перехват exec/proc_* для packed-скриптов | `exec/command.inc` (+ `exec/exec.inc` из `extension_dir`) |

@@ -1,8 +1,8 @@
 # План выравнивания PHP SDK с global docs
 
-Контракты: [`../../../docs/`](../../../docs/README.md). Эталон реализации для Go/Python/TypeScript — `php/src/inc/` (не `sdk/php/tests/`).
+Контракты: [`../../../docs/`](../../../docs/README.md). Эталон реализации для Go/Python/TypeScript — `reference/php-inc/` (не `sdk/php/tests/`).
 
-Исходники: [`../src/inc/`](../src/inc/), [`../src/c/`](../src/c/). Статус legacy: [drop.md](drop.md).
+Исходники: [`../reference/php-inc/`](../reference/php-inc/), [`../src/c/`](../src/c/). Статус legacy: [drop.md](drop.md).
 
 **Обновлено:** 2026-07-08.
 
@@ -35,7 +35,7 @@ PHP — эталонная реализация по fs/ufsr/stream/exec/socket-
 | Зона | Статус |
 |------|--------|
 | **FS** | `Path`, `Entity`, `EntityInfo`, `Finder`, реестры, dispatch (`src/c/fs/`, `polyfill/fs/`) |
-| **UFSR** | `UfsrFs`, wire 0.0.1, packer, `src/inc/fs/provider/ufsr/`, bootstrap в `src/c/fs/bootstrap.c` |
+| **UFSR** | `UfsrFs`, wire 0.0.1, packer, `reference/php-inc/fs/provider/ufsr/`, C в `src/c/fs/ufsr/` |
 | **Stream** | `StreamInterface`, `SocketStreamInterface`, proxy, C `stream_ops.c` |
 | **Exec** | `Execute`, `ExecuteRegistry`, pipes, builtin overrides |
 | **Socket bridge** | wire v2, `Client`, `Server.onEvent` + `Server.loop(ms?)`, C wire-слой, `CallPromiseInterface` |

@@ -1,6 +1,15 @@
 #ifndef RAIDKON_UNIFIED_EXEC_INTERFACES_H
 #define RAIDKON_UNIFIED_EXEC_INTERFACES_H
 
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_exec_interface_registry_ce;
+extern zend_class_entry *raidkon_unified_exec_process_handle_interface_ce;
+extern zend_class_entry *raidkon_unified_exec_process_pipes_interface_ce;
+extern zend_class_entry *raidkon_unified_exec_execute_process_interface_ce;
+extern zend_class_entry *raidkon_unified_exec_execute_response_interface_ce;
+extern zend_class_entry *raidkon_unified_exec_base_process_interface_ce;
+
 void raidkon_unified_exec_interfaces_minit(void);
 void raidkon_unified_exec_interfaces_mshutdown(void);
 

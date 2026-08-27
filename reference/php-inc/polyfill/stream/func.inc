@@ -7,6 +7,8 @@ namespace raidkon\unified\polyfill\stream;
 if (\function_exists(__NAMESPACE__ . '\\stream_select')) {
 	return;
 }
+
+require_once __DIR__ . '/func_internal.inc';
 /**
  * {@see stream_select()} с повтором при EINTR (embed / Go host сигналы).
  *
@@ -48,9 +50,27 @@ function stream_select(
 		$r = $read;
 		$w = $write;
 		$e = $except;
+		if (!hasWatchStreams($r, $w, $e) && hasWatchStreams($read, $write, $except)) {
+			if ($deadline !== null && \microtime(true) >= $deadline) {
+				$read = [];
+				$write = [];
+				$except = [];
+				return 0;
+			}
+
+			\usleep(1000);
+			continue;
+		}
 		$errBefore = \error_get_last();
 		$nativeArgs = [&$r, &$w, &$e, $sec, $usec];
-		$n = @Native::call('stream_select', $nativeArgs);
+		try {
+			$n = @Native::call('stream_select', $nativeArgs);
+		} catch (\ValueError $e) {
+			if (!\str_contains($e->getMessage(), 'No stream arrays were passed')) {
+				throw $e;
+			}
+			$n = false;
+		}
 		$errAfter = \error_get_last();
 
 		if ($n !== false) {

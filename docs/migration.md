@@ -104,7 +104,7 @@ git push origin main --tags
 
 ### 1.0.7
 
-- **Fix:** `bootstrap-php.php` не подключает `src/inc` из `extension_dir`, если загружен `ext-raidkon_unified` (иначе «Cannot redeclare class» после RINIT).
+- **Fix:** `bootstrap-php.php` не подключает inc из `extension_dir`, если загружен `ext-raidkon_unified` (иначе «Cannot redeclare class» после RINIT). *(тогда `src/inc`, ныне `reference/php-inc/` — reference only)*
 
 ### 1.0.8
 
@@ -112,7 +112,7 @@ git push origin main --tags
 
 ### 1.0.9
 
-- **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `src/inc/polyfill/stream/*.inc` (прямой `require` из `extension_dir` после RINIT `/tmp/raidkon_unified_boot_*.php`), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`. Общий helper `src/inc/bootstrap_safe.inc` для userland `bootstrap.inc` (stream, ufsr, phar).
+- **Fix:** `StreamType` и остальные `polyfill\stream` symbols — idempotent guards в каждом `polyfill/stream/*.inc` (тогда в `src/inc/`, ныне `reference/php-inc/`; прямой `require` из `extension_dir` после RINIT), skip в `src/c/stream/bootstrap.c` по symbol table, ранний выход C-bootstrap при `StreamType`, проверка `StreamType` в `bootstrap-php.php`.
 
 ### 1.0.10
 
@@ -120,7 +120,7 @@ git push origin main --tags
 
 ### 1.0.11
 
-- **Fix:** `bootstrap-php.php` — fail-fast при активном IDE-stub Promise; polyfill из `src/inc/` до autoload stubs (Sentry #728 `Promise::deferred()` TypeError).
+- **Fix:** `bootstrap-php.php` — fail-fast при активном IDE-stub Promise; polyfill до autoload stubs (Sentry #728 `Promise::deferred()` TypeError).
 - **Fix:** `composer.json` — убран PSR-4 autoload `stubs/`; stubs только для IDE, runtime через `bootstrap-php.php`. Документация: [`stubs-bootstrap.md`](stubs-bootstrap.md).
 
 ---
@@ -142,7 +142,9 @@ Workflow: [`.github/workflows/build-release.yml`](../.github/workflows/build-rel
 | `php:8.4-cli-bookworm` | `apt-get install autoconf build-essential` | `raidkon-unified-<VERSION>.so` |
 | `php:8.4-cli-alpine` | `apk add $PHPIZE_DEPS bash` (не `php84-dev` — PHP в образе собран в `/usr/local`) | `raidkon-unified.alpine.<VERSION>.so` |
 
-В обоих случаях: `./scripts/build.sh`, затем копирование `.build/dist/raidkon_unified.so` в release-имя. По тегу `v*` в Release прикрепляются оба `.so`.
+В обоих случаях: `./scripts/build.sh`, затем копирование `.build/dist/raidkon_unified.so` в release-имя. По тегу `v*` в Release прикрепляются **только** оба `.so` (без `*-php-inc.tar.gz`).
+
+На Debian-шаге после сборки: `./scripts/run-bootstrap-tests.sh` (C-only RINIT по умолчанию) и `php tests/ufsr/run-tests.php` (UFSR suite, 619/619).
 
 Проверка после сборки:
 
@@ -185,12 +187,12 @@ sudo phpenmod raidkon_unified
 
 | Тип / функция | Файл | Роль |
 |---------------|------|------|
-| `fetch()` | [`src/inc/http/fetch.inc`](../src/inc/http/fetch.inc) | Точка входа, возвращает `PromiseInterface<Response>` |
-| `Request` | [`src/inc/http/Request.php`](../src/inc/http/Request.php) | URL + опции |
-| `InitOptions` | [`src/inc/http/InitOptions.php`](../src/inc/http/InitOptions.php) | method, headers, body, signal |
-| `Response` | [`src/inc/http/Response.php`](../src/inc/http/Response.php) | status, headers, body, `json()` |
-| `AbortSignal` | [`src/inc/http/AbortSignal.php`](../src/inc/http/AbortSignal.php) | Минимальная отмена запроса |
-| `Transport` | [`src/inc/polyfill/http/Transport.inc`](../src/inc/polyfill/http/Transport.inc) | curl_multi (при ext-curl) или stream_select; поллер регистрируется в `EventLoop` |
+| `fetch()` | [`reference/php-inc/http/fetch.inc`](../reference/php-inc/http/fetch.inc) | Точка входа (reference); runtime — C |
+| `Request` | [`reference/php-inc/http/Request.php`](../reference/php-inc/http/Request.php) | URL + опции |
+| `InitOptions` | [`reference/php-inc/http/InitOptions.php`](../reference/php-inc/http/InitOptions.php) | method, headers, body, signal |
+| `Response` | [`reference/php-inc/http/Response.php`](../reference/php-inc/http/Response.php) | status, headers, body, `json()` |
+| `AbortSignal` | [`reference/php-inc/http/AbortSignal.php`](../reference/php-inc/http/AbortSignal.php) | Минимальная отмена запроса |
+| `Transport` | [`reference/php-inc/polyfill/http/Transport.inc`](../reference/php-inc/polyfill/http/Transport.inc) | curl_multi / stream_select (reference) |
 
 Пример:
 
@@ -204,7 +206,7 @@ echo $response->status(), "\n";
 
 Конкурентные запросы — через `Promise::all()` / `allSettled()` из `raidkon\unified\polyfill\async`. Референсный тест: [`tests/async/http_fetch_concurrent.php`](../tests/async/http_fetch_concurrent.php).
 
-C-bootstrap: [`src/c/http/bootstrap.c`](../src/c/http/bootstrap.c) (регистрация inc-модулей при RINIT).
+C-bootstrap: [`src/c/http/bootstrap.c`](../src/c/http/bootstrap.c) (регистрация классов в C MINIT).
 
 ---
 
@@ -219,9 +221,9 @@ ext/raidkon-unified/sdk/php → ./scripts/build.sh (или phpize/configure/make
 **Целевая схема** (на выбор при сборке Docker):
 
 1. **Release-артефакт** — скачать `raidkon-unified-<VERSION>.so` (glibc) или `raidkon-unified.alpine.<VERSION>.so` (Alpine) с GitHub Release и положить в `extension_dir` образа (быстрее, воспроизводимо по версии).
-2. **Сборка из submodule** — как сейчас в [`go-embed-php-demo/scripts/build-php-extensions.sh`](../../../go-embed-php-demo/scripts/build-php-extensions.sh): `build_unified()` + копирование `src/inc/` рядом с `.so`.
+2. **Сборка из submodule** — как сейчас в [`go-embed-php-demo/scripts/build-php-extensions.sh`](../../../go-embed-php-demo/scripts/build-php-extensions.sh): `build_unified()` → только `.so` в `extension_dir`.
 
-В обоих случаях `src/inc/` должен попадать в runtime PHP (OOP API и polyfill подгружаются из `extension_dir` с сохранением подкаталогов — см. [inc-README.md](inc-README.md)).
+В обоих случаях runtime — **только** C-расширение; `reference/php-inc/` не разворачивается в `extension_dir` (см. [reference/README.md](../reference/README.md)).
 
 ---
 
@@ -259,7 +261,7 @@ ext/raidkon-unified/sdk/php → ./scripts/build.sh (или phpize/configure/make
 
 После `composer update` PHPStorm и Intelephense резолвят `raidkon\unified\*` через `vendor/raidkon/unified-php-stubs/stubs/`. Подробности: [`stubs/README.md`](../stubs/README.md).
 
-Регенерация заглушек из `src/inc/`:
+Регенерация заглушек из `reference/php-inc/`:
 
 ```bash
 php scripts/generate-stubs.php
@@ -267,15 +269,15 @@ php scripts/generate-stubs.php
 
 ### Include path (альтернатива)
 
-Без Composer — include path на runtime-исходники:
+Без Composer — include path на эталон (reference only, не runtime):
 
 ```
-<корень unified-php>/src/inc/
+<корень unified-php>/reference/php-inc/
 ```
 
-В PHPStorm: *Settings → PHP → Include Path* → добавить `src/inc`. Namespace `raidkon\unified\*` соответствует структуре подкаталогов (`fs/`, `async/`, `http/`, `polyfill/` и т.д.).
+В PHPStorm: *Settings → PHP → Include Path* → добавить `reference/php-inc` (или `stubs/`). Namespace `raidkon\unified\*` соответствует структуре подкаталогов.
 
-Для monorepo путь тот же: `module-data-bridge/ext/raidkon-unified/sdk/php/src/inc/`.
+Для monorepo: `module-data-bridge/ext/raidkon-unified/sdk/php/reference/php-inc/`.
 
 ---
 
@@ -286,4 +288,4 @@ php scripts/generate-stubs.php
 | [README.md](../README.md) | Быстрый старт репозитория unified-php |
 | [STRUCTURE.md](../STRUCTURE.md) | Дерево каталогов, сборка, submodule |
 | [migrate.md](migrate.md) | Выравнивание PHP API с global docs (не про git-миграцию) |
-| [inc-README.md](inc-README.md) | Карта `src/inc/`, bootstrap RINIT |
+| [inc-README.md](inc-README.md) | Карта `reference/php-inc/`, C bootstrap |

@@ -1,21 +1,26 @@
 --TEST--
-polyfill stream bootstrap after RINIT does not redeclare StreamType
+RINIT provides StreamType from C; legacy stream bootstrap does not redeclare
 --EXTENSIONS--
 raidkon_unified
 --FILE--
 <?php
 $enum = 'raidkon\unified\polyfill\stream\enums\StreamType';
+if (!enum_exists($enum, false)) {
+    echo "missing StreamType\n";
+    exit(1);
+}
+$file = (new ReflectionEnum($enum))->getFileName();
+if (is_string($file) && str_contains($file, '/tmp/raidkon_unified_boot')) {
+    echo "bad: tmp path\n";
+    exit(1);
+}
 $extDir = rtrim((string) ini_get('extension_dir'), '/');
-$bootstrap = $extDir . '/polyfill/stream/bootstrap.inc';
-if (!is_file($bootstrap)) {
-    $path = $extDir . '/stream/bootstrap.inc';
-    if (!is_file($path)) {
-        echo "skip: no stream bootstrap\n";
-        exit(0);
+foreach (['polyfill/stream/bootstrap.inc', 'stream/bootstrap.inc'] as $rel) {
+    $path = $extDir . '/' . $rel;
+    if (is_file($path)) {
+        require $path;
+        break;
     }
-    require $path;
-} else {
-    require $bootstrap;
 }
 echo "OK\n";
 ?>

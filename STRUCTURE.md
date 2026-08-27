@@ -29,9 +29,10 @@ unified-php/
 │   │   ├── async/               # Promise / Fiber
 │   │   ├── http/                # HTTP fetch (experimental)
 │   │   └── service_bridge/      # Socket bridge wire protocol
-│   ├── inc/                     # PHP-реализации контрактов (OOP + polyfill)
-│   │   ├── fs/, exec/, stream/, async/, exceptions/, polyfill/
 │   └── public/c/                # C hooks для sibling-расширений
+├── reference/
+│   └── php-inc/                 # Reference-only PHP (не runtime; cross-SDK + stubs)
+├── stubs/                       # IDE stubs (из reference/php-inc)
 ├── tests/
 │   ├── socket_bridge/           # phpt интеграционные тесты
 │   ├── ufsr/                    # PHPUnit UFSR provider

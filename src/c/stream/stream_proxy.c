@@ -3,6 +3,7 @@
 #endif
 
 #include "php.h"
+#include "Zend/zend_closures.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_interfaces.h"
 #include "stream_classes.h"
@@ -110,13 +111,39 @@ static void raidkon_proxy_call_rs(
 	);
 }
 
+static bool raidkon_proxy_make_method_closure_callable(zend_object *obj, const char *method, zval *callable)
+{
+	zend_function *fn;
+	zval this_zv;
+
+	fn = zend_hash_str_find_ptr(
+		&obj->ce->function_table,
+		method,
+		strlen(method)
+	);
+	if (!fn) {
+		return 0;
+	}
+
+	ZVAL_OBJ_COPY(&this_zv, obj);
+	zend_create_fake_closure(callable, fn, obj->ce, obj->ce, &this_zv);
+	zval_ptr_dtor(&this_zv);
+
+	return Z_TYPE_P(callable) == IS_OBJECT;
+}
+
 static void raidkon_proxy_make_method_callable(zend_object *obj, const char *method, zval *callable)
 {
-	zval obj_zv;
+	if (raidkon_proxy_make_method_closure_callable(obj, method, callable)) {
+		return;
+	}
 
 	array_init(callable);
-	ZVAL_OBJ(&obj_zv, obj);
-	add_index_zval(callable, 0, &obj_zv);
+	{
+		zval obj_zv;
+		ZVAL_OBJ_COPY(&obj_zv, obj);
+		add_index_zval(callable, 0, &obj_zv);
+	}
 	add_index_string(callable, 1, method);
 }
 
@@ -601,7 +628,11 @@ static PHP_METHOD(ProxyStream, eof)
 	ZVAL_UNDEF(&arg1);
 	ZVAL_UNDEF(&arg2);
 	raidkon_proxy_call_rs(intern, "eof", &ret, 0, &arg1, &arg2);
-	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE);
+	{
+		bool eof = Z_TYPE(ret) == IS_TRUE;
+		zval_ptr_dtor(&ret);
+		RETURN_BOOL(eof);
+	}
 }
 
 static PHP_METHOD(ProxyStream, flush)
@@ -688,10 +719,13 @@ static PHP_METHOD(ProxyStream, method) \
 { \
 	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(ZEND_THIS)); \
 	zval ret, arg1, arg2; \
+	bool value; \
 	ZVAL_UNDEF(&arg1); \
 	ZVAL_UNDEF(&arg2); \
 	raidkon_proxy_call_rs(intern, #method, &ret, 0, &arg1, &arg2); \
-	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE); \
+	value = Z_TYPE(ret) == IS_TRUE; \
+	zval_ptr_dtor(&ret); \
+	RETURN_BOOL(value); \
 }
 
 RAIDKON_PROXY_FORWARD_BOOL(isReadable)
@@ -712,8 +746,9 @@ static PHP_METHOD(ProxyStream, getUnreadBytes)
 	if (Z_TYPE(ret) == IS_LONG) {
 		RETVAL_LONG(Z_LVAL(ret));
 	} else {
-		RETURN_LONG(0);
+		RETVAL_LONG(0);
 	}
+	zval_ptr_dtor(&ret);
 }
 
 #define RAIDKON_PROXY_FORWARD_BOOL_CLOSED(method) \
@@ -721,13 +756,16 @@ static PHP_METHOD(ProxyStream, method) \
 { \
 	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(ZEND_THIS)); \
 	zval ret, arg1, arg2; \
+	bool value; \
 	if (intern->closed) { \
 		RETURN_FALSE; \
 	} \
 	ZVAL_UNDEF(&arg1); \
 	ZVAL_UNDEF(&arg2); \
 	raidkon_proxy_call_rs(intern, #method, &ret, 0, &arg1, &arg2); \
-	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE); \
+	value = Z_TYPE(ret) == IS_TRUE; \
+	zval_ptr_dtor(&ret); \
+	RETURN_BOOL(value); \
 }
 
 RAIDKON_PROXY_FORWARD_BOOL_CLOSED(isReadableForSelect)
@@ -846,8 +884,9 @@ static PHP_METHOD(ProxyStream, method) \
 	if (Z_TYPE(ret) == IS_LONG) { \
 		RETVAL_LONG(Z_LVAL(ret)); \
 	} else { \
-		RETURN_LONG(0); \
+		RETVAL_LONG(0); \
 	} \
+	zval_ptr_dtor(&ret); \
 }
 
 RAIDKON_PROXY_FORWARD_LONG(getReadTimeoutSeconds)
@@ -875,13 +914,18 @@ static PHP_METHOD(ProxyStream, lock)
 	ZVAL_COPY(&arg1, operation);
 	ZVAL_UNDEF(&arg2);
 	raidkon_proxy_call_rs(intern, "lock", &ret, 1, &arg1, &arg2);
-	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE);
+	{
+		bool value = Z_TYPE(ret) == IS_TRUE;
+		zval_ptr_dtor(&ret);
+		RETURN_BOOL(value);
+	}
 }
 
 static PHP_METHOD(ProxyStream, unlock)
 {
 	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(ZEND_THIS));
 	zval ret, arg1, arg2;
+	bool value;
 
 	if (intern->closed) {
 		RETURN_FALSE;
@@ -890,7 +934,9 @@ static PHP_METHOD(ProxyStream, unlock)
 	ZVAL_UNDEF(&arg1);
 	ZVAL_UNDEF(&arg2);
 	raidkon_proxy_call_rs(intern, "unlock", &ret, 0, &arg1, &arg2);
-	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE);
+	value = Z_TYPE(ret) == IS_TRUE;
+	zval_ptr_dtor(&ret);
+	RETURN_BOOL(value);
 }
 
 RAIDKON_PROXY_FORWARD_BOOL_CLOSED(isTty)
@@ -1101,8 +1147,8 @@ static const zend_function_entry raidkon_unified_proxy_stream_methods[] = {
 	PHP_ME(ProxyStream, unlock, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, isTty, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, isLocal, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
-	PHP_ME(ProxyStream, readInner, arginfo_raidkon_proxy_read, ZEND_ACC_PRIVATE)
-	PHP_ME(ProxyStream, writeInner, arginfo_raidkon_proxy_write, ZEND_ACC_PRIVATE)
+	PHP_ME(ProxyStream, readInner, arginfo_raidkon_proxy_read, ZEND_ACC_PUBLIC)
+	PHP_ME(ProxyStream, writeInner, arginfo_raidkon_proxy_write, ZEND_ACC_PUBLIC)
 	PHP_FE_END
 };
 

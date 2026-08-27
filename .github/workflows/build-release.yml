@@ -2,7 +2,7 @@ name: Build release
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, future-0.1.0]
     tags: ['v*']
   workflow_dispatch:
 
@@ -32,17 +32,17 @@ jobs:
             php:8.4-cli-bookworm \
             bash -euxo pipefail -c '
               apt-get update
-              apt-get install -y --no-install-recommends autoconf build-essential pkg-config
+              apt-get install -y --no-install-recommends autoconf build-essential pkg-config libcurl4-openssl-dev
               ./scripts/build.sh
               VERSION="$(tr -d "[:space:]" < VERSION)"
               cp -f .build/dist/raidkon_unified.so "raidkon-unified-${VERSION}.so"
-              tar -czf "raidkon-unified-${VERSION}-php-inc.tar.gz" -C src inc
               EXT_DIR="$(php-config --extension-dir)"
               cp -f "raidkon-unified-${VERSION}.so" "${EXT_DIR}/raidkon_unified.so"
-              cp -a src/inc/. "${EXT_DIR}/"
               echo extension=raidkon_unified > /usr/local/etc/php/conf.d/raidkon_unified.ini
               php -m | grep -q raidkon_unified
+              chmod +x scripts/run-bootstrap-tests.sh
               ./scripts/run-bootstrap-tests.sh
+              php tests/ufsr/run-tests.php
             '
 
       - name: Build extension (Alpine, PHP 8.4)
@@ -66,7 +66,6 @@ jobs:
           path: |
             ${{ steps.version.outputs.debian_artifact }}
             ${{ steps.version.outputs.alpine_artifact }}
-            raidkon-unified-${{ steps.version.outputs.version }}-php-inc.tar.gz
 
       - name: Create GitHub Release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -75,5 +74,4 @@ jobs:
           files: |
             ${{ steps.version.outputs.debian_artifact }}
             ${{ steps.version.outputs.alpine_artifact }}
-            raidkon-unified-${{ steps.version.outputs.version }}-php-inc.tar.gz
           generate_release_notes: true

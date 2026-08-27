@@ -1,0 +1,20 @@
+#ifndef RAIDKON_UNIFIED_EXEC_MODELS_H
+#define RAIDKON_UNIFIED_EXEC_MODELS_H
+
+#include "php.h"
+
+extern zend_class_entry *raidkon_unified_exec_option_ce;
+extern zend_class_entry *raidkon_unified_exec_spec_ce;
+extern zend_class_entry *raidkon_unified_exec_register_result_ce;
+extern zend_class_entry *raidkon_unified_exec_register_dispatch_ce;
+extern zend_class_entry *raidkon_unified_exec_register_event_ce;
+extern zend_class_entry *raidkon_unified_exec_process_status_ce;
+extern zend_class_entry *raidkon_unified_exec_process_io_descriptor_ce;
+extern zend_class_entry *raidkon_unified_exec_process_pipe_descriptor_ce;
+extern zend_class_entry *raidkon_unified_exec_process_file_descriptor_ce;
+extern zend_class_entry *raidkon_unified_exec_process_redirect_descriptor_ce;
+
+void raidkon_unified_exec_models_minit(void);
+void raidkon_unified_exec_models_mshutdown(void);
+
+#endif

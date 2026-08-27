@@ -36,6 +36,96 @@ bool raidkon_ufsr_index_read_header(
 	return 1;
 }
 
+bool raidkon_ufsr_index_find_record_offset(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	uint64_t hash,
+	uint64_t *out_record_offset
+)
+{
+	raidkon_ufsr_index_header_t header;
+	int low, high;
+
+	if (!raidkon_ufsr_index_read_header(img, clusters, index_page_offset, &header)) {
+		return 0;
+	}
+	if (header.type_index != RAIDKON_UFSR_TYPE_INDEX_SORTED_HASH) {
+		return 0;
+	}
+	if (hash < header.min_hash || hash > header.max_hash || header.bucket_count == 0) {
+		return 0;
+	}
+	low = 0;
+	high = (int) header.bucket_count - 1;
+	while (low <= high) {
+		int mid = (low + high) / 2;
+		raidkon_ufsr_bucket_entry_t bucket;
+
+		if (!raidkon_ufsr_buckets_read_at(img, clusters, index_page_offset, mid, &bucket)) {
+			return 0;
+		}
+		if (bucket.hash == hash) {
+			*out_record_offset = bucket.record_offset;
+
+			return 1;
+		}
+		if (bucket.hash < hash) {
+			low = mid + 1;
+		} else {
+			high = mid - 1;
+		}
+	}
+
+	return 0;
+}
+
+bool raidkon_ufsr_index_read_record(
+	raidkon_ufsr_image_object *img,
+	uint64_t record_offset,
+	raidkon_ufsr_index_record_t *out
+)
+{
+	zend_string *prefix, *full;
+	uint64_t path_size;
+
+	memset(out, 0, sizeof(*out));
+	prefix = raidkon_ufsr_image_read(img, (int) record_offset, 16);
+	if (ZSTR_LEN(prefix) < 16) {
+		zend_string_release(prefix);
+
+		return 0;
+	}
+	out->offset = (int) record_offset;
+	out->hash = raidkon_ufsr_wire_u64le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 0);
+	path_size = raidkon_ufsr_wire_u64le(ZSTR_VAL(prefix), ZSTR_LEN(prefix), 8);
+	zend_string_release(prefix);
+	full = raidkon_ufsr_image_read(img, (int) record_offset, 40 + (int) path_size);
+	if (ZSTR_LEN(full) < 16 + (size_t) path_size) {
+		zend_string_release(full);
+
+		return 0;
+	}
+	out->path = zend_string_init(ZSTR_VAL(full) + 16, (size_t) path_size, 0);
+	out->parent_offset = raidkon_ufsr_wire_u64le(ZSTR_VAL(full), ZSTR_LEN(full), 16 + (int) path_size);
+	out->inner_parent_offset = raidkon_ufsr_wire_u64le(ZSTR_VAL(full), ZSTR_LEN(full), 24 + (int) path_size);
+	out->content_offset = raidkon_ufsr_wire_u64le(ZSTR_VAL(full), ZSTR_LEN(full), 32 + (int) path_size);
+	zend_string_release(full);
+
+	return 1;
+}
+
+void raidkon_ufsr_index_record_free(raidkon_ufsr_index_record_t *rec)
+{
+	if (!rec) {
+		return;
+	}
+	if (rec->path) {
+		zend_string_release(rec->path);
+		rec->path = NULL;
+	}
+}
+
 static uint64_t raidkon_ufsr_directory_end_offset_field_abs(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -515,6 +605,39 @@ static bool raidkon_ufsr_payload_write_in_place(
 	return remaining == 0;
 }
 
+static bool raidkon_ufsr_child_patch_payload_fields(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	int child_offset,
+	const raidkon_ufsr_child_record_t *child,
+	uint64_t size,
+	int cluster_type,
+	int pages,
+	uint64_t content_offset
+)
+{
+	int type_bytes = child->type == RAIDKON_UFSR_CHILD_TYPE_DIR
+		? raidkon_ufsr_clusters_dir_type_bytes(clusters)
+		: raidkon_ufsr_clusters_file_type_bytes(clusters);
+	int bits = child->type == RAIDKON_UFSR_CHILD_TYPE_DIR ? clusters->dun_bits : clusters->fun_bits;
+	zend_string *part;
+
+	part = raidkon_ufsr_wire_pack_u64le(size);
+	raidkon_ufsr_image_write(img, child_offset + 29, ZSTR_VAL(part), ZSTR_LEN(part));
+	zend_string_release(part);
+	part = raidkon_ufsr_wire_pack_u(bits, cluster_type);
+	raidkon_ufsr_image_write(img, child_offset + 37, ZSTR_VAL(part), ZSTR_LEN(part));
+	zend_string_release(part);
+	part = raidkon_ufsr_wire_pack_u16le(pages);
+	raidkon_ufsr_image_write(img, child_offset + 37 + type_bytes, ZSTR_VAL(part), ZSTR_LEN(part));
+	zend_string_release(part);
+	part = raidkon_ufsr_wire_pack_u64le(content_offset);
+	raidkon_ufsr_image_write(img, child_offset + 39 + type_bytes, ZSTR_VAL(part), ZSTR_LEN(part));
+	zend_string_release(part);
+
+	return 1;
+}
+
 bool raidkon_ufsr_child_patch_payload_meta(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -527,22 +650,26 @@ bool raidkon_ufsr_child_patch_payload_meta(
 {
 	raidkon_ufsr_child_record_t child;
 	zend_string *encoded;
+	int on_disk_size;
 
 	if (!raidkon_ufsr_child_read(img, clusters, child_offset, &child)) {
 		return 0;
 	}
-	child.size = size;
-	child.cluster_type = cluster_type;
-	child.pages = (uint16_t) pages;
-	child.content_offset = content_offset;
-	child.last_update_at = (uint32_t) time(NULL);
-	child.ctime = (uint32_t) time(NULL);
-	encoded = raidkon_ufsr_child_encode(
-		clusters, child.type, (int) child.mode, child.uid, child.gid,
-		child.name, size, cluster_type, pages, content_offset, (int) child.last_update_at
+	on_disk_size = raidkon_ufsr_child_size_bytes(clusters, child.type, child.name);
+	encoded = raidkon_ufsr_child_encode_state(
+		clusters, &child, size, cluster_type, pages, content_offset
 	);
-	raidkon_ufsr_image_write(img, child_offset, ZSTR_VAL(encoded), ZSTR_LEN(encoded));
+	if ((int) ZSTR_LEN(encoded) == on_disk_size) {
+		raidkon_ufsr_image_write(img, child_offset, ZSTR_VAL(encoded), ZSTR_LEN(encoded));
+		zend_string_release(encoded);
+		raidkon_ufsr_child_record_free(&child);
+
+		return 1;
+	}
 	zend_string_release(encoded);
+	raidkon_ufsr_child_patch_payload_fields(
+		img, clusters, child_offset, &child, size, cluster_type, pages, content_offset
+	);
 	raidkon_ufsr_child_record_free(&child);
 
 	return 1;
@@ -651,10 +778,14 @@ bool raidkon_ufsr_payload_rewrite_existing(
 
 			return 0;
 		}
-		raidkon_ufsr_child_patch_payload_meta(
+		if (!raidkon_ufsr_child_patch_payload_meta(
 			img, clusters, entry->child_offset, data_len,
 			child.cluster_type, child.pages, entry->content_offset
-		);
+		)) {
+			raidkon_ufsr_child_record_free(&child);
+
+			return 0;
+		}
 		out->cluster_type = child.cluster_type;
 		out->page_type = page_type;
 		out->pages = child.pages;
@@ -676,10 +807,14 @@ bool raidkon_ufsr_payload_rewrite_existing(
 
 				return 0;
 			}
-			raidkon_ufsr_child_patch_payload_meta(
+			if (!raidkon_ufsr_child_patch_payload_meta(
 				img, clusters, entry->child_offset, data_len,
-				child.cluster_type, 1, entry->content_offset
-			);
+				child.cluster_type, child.pages, entry->content_offset
+			)) {
+				raidkon_ufsr_child_record_free(&child);
+
+				return 0;
+			}
 			out->cluster_type = child.cluster_type;
 			out->page_type = page_type;
 			out->pages = 1;

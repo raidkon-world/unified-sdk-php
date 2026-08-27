@@ -186,9 +186,9 @@ final class ContentStream implements StreamInterface
 		if ($this->position < 0) {
 			$this->position = 0;
 		}
-		//if ($this->persist === null && $this->backingCache === null && $this->size > 0) {
-		//	$this->backingCache = ($this->readRange)(0, $this->size);
-		//}
+		if ($this->persist === null && $this->backingCache === null && $this->size > 0) {
+			$this->backingCache = ($this->readRange)(0, $this->size);
+		}
 
 		return $this->position;
 	}

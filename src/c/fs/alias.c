@@ -31,6 +31,36 @@ static char *raidkon_fs_strdup(const char *s)
 	return out;
 }
 
+static zend_string *raidkon_fs_process_cwd_zstr(void)
+{
+	zval func;
+	zval ret;
+
+	ZVAL_UNDEF(&ret);
+	ZVAL_STRING(&func, "getcwd");
+	if (call_user_function(CG(function_table), NULL, &func, &ret, 0, NULL) == SUCCESS
+		&& Z_TYPE(ret) == IS_STRING
+		&& Z_STRLEN(ret) > 0) {
+		zend_string *out = zend_string_copy(Z_STR(ret));
+
+		zval_ptr_dtor(&func);
+		zval_ptr_dtor(&ret);
+		return out;
+	}
+	zval_ptr_dtor(&func);
+	zval_ptr_dtor(&ret);
+
+	{
+		char cwd_buf[4096];
+
+		if (VCWD_GETCWD(cwd_buf, sizeof(cwd_buf))) {
+			return zend_string_init(cwd_buf, strlen(cwd_buf), 0);
+		}
+	}
+
+	return NULL;
+}
+
 static void raidkon_fs_normalize_slashes(char *path)
 {
 	(void) path;
@@ -728,14 +758,14 @@ zend_string *raidkon_fs_resolve_mount_path(zend_string *path)
 	}
 
 	{
-		char cwd_buf[4096];
 		zend_string *joined;
 		zend_string *cwd_zs;
 		zend_string *cwd_present;
 		zend_string *cwd_stream;
 		size_t join_len;
 
-		if (!VCWD_GETCWD(cwd_buf, sizeof(cwd_buf))) {
+		cwd_zs = raidkon_fs_process_cwd_zstr();
+		if (!cwd_zs) {
 			if (path_copy) {
 				result = raidkon_fs_normalize_mount_path(zend_string_init(path_copy, strlen(path_copy), 0));
 				efree(path_copy);
@@ -744,7 +774,6 @@ zend_string *raidkon_fs_resolve_mount_path(zend_string *path)
 			return raidkon_fs_normalize_mount_path(zend_string_copy(path));
 		}
 
-		cwd_zs = zend_string_init(cwd_buf, strlen(cwd_buf), 0);
 		cwd_present = raidkon_fs_resolve(cwd_zs);
 		cwd_stream = raidkon_fs_normalize_present(cwd_present);
 

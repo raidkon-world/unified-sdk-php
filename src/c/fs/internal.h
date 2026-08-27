@@ -2,6 +2,7 @@
 #define FS_INTERNAL_H
 
 #include "php.h"
+#include "../raidkon_php_compat.h"
 
 #define RAIDKON_UNIFIED_FS_FE(zend_name, c_handler, arginfo) \
 	ZEND_RAW_FENTRY("raidkon\\unified\\polyfill\\fs\\" zend_name, c_handler, arginfo, ZEND_ACC_PUBLIC, NULL, NULL)

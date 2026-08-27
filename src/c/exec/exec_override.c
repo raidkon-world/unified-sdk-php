@@ -14,6 +14,9 @@
 #include "php.h"
 #include "exec_internal.h"
 #include "exec_manifest.h"
+#include "exec_polyfill_func.h"
+#include "process_resource.h"
+#include "../fs/api.h"
 
 #include <string.h>
 
@@ -65,6 +68,59 @@ static void raidkon_unified_exec_restore_internal_handler(
  * Общий обработчик для всех перехваченных функций: собирает ZEND_CALL_ARG
  * в индексированный массив и делегирует в invoke_meta_forward_args.
  */
+static bool raidkon_unified_exec_override_is_embed_host(void)
+{
+	const char *embed = getenv("EMBED_UFSR_PATH");
+
+	return embed && embed[0] != '\0';
+}
+
+static bool raidkon_unified_exec_proc_open_cwd_is_virtual_mount(const zval *cwd)
+{
+	zval handler;
+
+	if (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0) {
+		return 0;
+	}
+
+	raidkon_fs_handler_resolve_present(Z_STR_P(cwd), &handler);
+	bool native = raidkon_fs_handler_is_native_zval(&handler);
+	zval_ptr_dtor(&handler);
+
+	return !native;
+}
+
+static void raidkon_unified_exec_proc_open_passthrough_orig(
+	INTERNAL_FUNCTION_PARAMETERS,
+	zif_handler orig_handler
+)
+{
+	uint32_t num_args = ZEND_NUM_ARGS();
+
+	if (num_args >= 4 && orig_handler) {
+		zval *cwd_arg = ZEND_CALL_ARG(execute_data, 4);
+
+		if (raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+			zval saved;
+
+			ZVAL_COPY(&saved, cwd_arg);
+			ZVAL_NULL(cwd_arg);
+			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+			zval_ptr_dtor(cwd_arg);
+			ZVAL_COPY(cwd_arg, &saved);
+			zval_ptr_dtor(&saved);
+			return;
+		}
+	}
+
+	if (orig_handler) {
+		orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+		return;
+	}
+
+	RETURN_FALSE;
+}
+
 static void raidkon_unified_exec_manifest_dispatch(
 	INTERNAL_FUNCTION_PARAMETERS,
 	const char *internal,
@@ -72,6 +128,37 @@ static void raidkon_unified_exec_manifest_dispatch(
 )
 {
 	uint32_t num_args = ZEND_NUM_ARGS();
+
+	if (num_args >= 1) {
+		zval *arg1 = ZEND_CALL_ARG(execute_data, 1);
+
+		if (arg1 && raidkon_unified_process_resource_is(arg1)) {
+			if (strcmp(internal, "proc_get_status") == 0) {
+				raidkon_exec_dispatch_proc_get_status_zval(arg1, return_value);
+				return;
+			}
+		}
+	}
+
+	if (!raidkon_unified_exec_override_is_embed_host()) {
+		if (strcmp(internal, "proc_open") == 0) {
+			zval *cwd_arg = NULL;
+
+			if (num_args >= 4) {
+				cwd_arg = ZEND_CALL_ARG(execute_data, 4);
+			}
+			if (!cwd_arg || !raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+				raidkon_unified_exec_proc_open_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
+				return;
+			}
+		} else if (orig_handler) {
+			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+			return;
+		} else {
+			RETURN_FALSE;
+		}
+	}
+
 	zval php_args;
 
 	array_init(&php_args);

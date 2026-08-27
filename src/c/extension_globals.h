@@ -4,6 +4,7 @@
 ZEND_BEGIN_MODULE_GLOBALS(raidkon_unified)
 	char *alias_name;
 	char *alias_dest;
+	char *fs_chdir;
 	char *auto_bootstrap;
 	char *exec_auto_registration_default_parser;
 	zend_long socket_bridge_ping_interval;

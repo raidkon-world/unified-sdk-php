@@ -61,4 +61,27 @@ extern zend_class_entry *raidkon_fs_filtered_iterator_ce;
 extern zend_class_entry *raidkon_fs_list_iterator_ce;
 extern zend_class_entry *raidkon_fs_entities_iterator_ce;
 
+zend_class_entry *raidkon_fs_entities_iterator_ce_resolve(void);
+zend_class_entry *raidkon_fs_filtered_iterator_ce_resolve(void);
+
+typedef bool (*raidkon_fs_registry_files_collect_fn)(
+	zend_string *path,
+	bool is_dir,
+	int mode,
+	int uid,
+	int gid,
+	uint64_t size_bytes,
+	void *ctx
+);
+
+bool raidkon_fs_registry_files_collect(
+	zend_object *registry_obj,
+	raidkon_fs_registry_files_collect_fn fn,
+	void *ctx
+);
+
+bool raidkon_fs_list_iterator_append_entry_basenames(zval *list_iter, zval *tail);
+
+zend_class_entry *raidkon_fs_list_iterator_lookup_ce(void);
+
 #endif

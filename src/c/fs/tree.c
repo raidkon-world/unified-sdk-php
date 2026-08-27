@@ -38,16 +38,10 @@ static zend_array *raidkon_fs_tree_scandir_names(zend_string *canonical)
 {
 	zval args[1];
 	zval result;
-	zend_string *mount;
-	zend_string *stream;
 	zend_array *out = NULL;
 
-	mount = raidkon_fs_resolve_mount_path(canonical);
-	stream = raidkon_fs_resolve(mount);
-	zend_string_release(mount);
-
-	ZVAL_STR(&args[0], stream);
-	if (!raidkon_unified_orig_call("scandir", args, 1, &result)) {
+	ZVAL_STR_COPY(&args[0], canonical);
+	if (!raidkon_fs_dispatch_intercept("scandir", args, 1, &result)) {
 		zval_ptr_dtor(&args[0]);
 		return NULL;
 	}

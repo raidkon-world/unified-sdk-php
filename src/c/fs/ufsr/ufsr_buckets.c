@@ -17,20 +17,43 @@ void raidkon_ufsr_blob_chunks_free(raidkon_ufsr_blob_chunks_t *c)
 		efree(c->chunks[i]);
 	}
 	efree(c->chunks);
+	efree(c->lens);
 	c->chunks = NULL;
+	c->lens = NULL;
 	c->count = 0;
+}
+
+static void raidkon_ufsr_blob_chunks_push(
+	raidkon_ufsr_blob_chunks_t *out,
+	const char *data,
+	size_t len,
+	int *cap
+)
+{
+	if (out->count >= *cap) {
+		*cap = *cap < 4 ? 4 : *cap * 2;
+		out->chunks = erealloc(out->chunks, (size_t) *cap * sizeof(char *));
+		out->lens = erealloc(out->lens, (size_t) *cap * sizeof(size_t));
+	}
+	out->chunks[out->count] = emalloc(len + 1);
+	if (len > 0) {
+		memcpy(out->chunks[out->count], data, len);
+	}
+	out->chunks[out->count][len] = '\0';
+	out->lens[out->count] = len;
+	out->count++;
 }
 
 static raidkon_ufsr_blob_chunks_t raidkon_ufsr_split_blob(const char *blob, size_t blob_len, int first_cap, int cont_cap)
 {
-	raidkon_ufsr_blob_chunks_t out = {NULL, 0};
+	raidkon_ufsr_blob_chunks_t out = {NULL, NULL, 0};
 	int cap = 4;
 	size_t pos = 0;
 
-	out.chunks = ecalloc(cap, sizeof(char *));
+	out.chunks = ecalloc((size_t) cap, sizeof(char *));
+	out.lens = ecalloc((size_t) cap, sizeof(size_t));
 	if (blob_len == 0) {
-		out.chunks[0] = estrdup("");
-		out.count = 1;
+		raidkon_ufsr_blob_chunks_push(&out, "", 0, &cap);
 
 		return out;
 	}
@@ -41,21 +64,14 @@ static raidkon_ufsr_blob_chunks_t raidkon_ufsr_split_blob(const char *blob, size
 		if ((int) take > limit) {
 			take = (size_t) limit;
 		}
-		if (out.count >= cap) {
-			cap *= 2;
-			out.chunks = erealloc(out.chunks, cap * sizeof(char *));
-		}
-		out.chunks[out.count] = emalloc(take + 1);
-		memcpy(out.chunks[out.count], blob + pos, take);
-		out.chunks[out.count][take] = '\0';
-		out.count++;
+		raidkon_ufsr_blob_chunks_push(&out, blob + pos, take, &cap);
 		pos += take;
 	}
 
 	return out;
 }
 
-static void raidkon_ufsr_encode_chain(
+static bool raidkon_ufsr_encode_chain(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
 	int page_type,
@@ -72,12 +88,13 @@ static void raidkon_ufsr_encode_chain(
 	for (i = 0; i < chunks->count; i++) {
 		uint64_t next = i + 1 < offset_count ? offsets[i + 1] : 0;
 		zend_string *page;
+		size_t chunk_len = chunks->lens[i];
 
 		if (i == 0) {
 			smart_str content = {0};
 
 			smart_str_appendl(&content, header_prefix, header_prefix_len);
-			smart_str_appendl(&content, chunks->chunks[i], strlen(chunks->chunks[i]));
+			smart_str_appendl(&content, chunks->chunks[i], chunk_len);
 			smart_str_0(&content);
 			page = raidkon_ufsr_page_encode_first(
 				page_type, cluster_type, clusters, next,
@@ -87,12 +104,18 @@ static void raidkon_ufsr_encode_chain(
 		} else {
 			page = raidkon_ufsr_page_encode_continuation(
 				offsets[0], clusters, page_type, cluster_type, next,
-				chunks->chunks[i], strlen(chunks->chunks[i])
+				chunks->chunks[i], chunk_len
 			);
 		}
-		raidkon_ufsr_image_write(img, (int) offsets[i], ZSTR_VAL(page), ZSTR_LEN(page));
+		if (!raidkon_ufsr_image_write(img, (int) offsets[i], ZSTR_VAL(page), ZSTR_LEN(page))) {
+			zend_string_release(page);
+
+			return 0;
+		}
 		zend_string_release(page);
 	}
+
+	return 1;
 }
 
 int raidkon_ufsr_buckets_sequential_page_count(
@@ -154,7 +177,12 @@ bool raidkon_ufsr_buckets_write_chain_sequential(
 	for (i = 1; i < chunks.count; i++) {
 		offsets[i] = offsets[i - 1] + (uint64_t) page_size;
 	}
-	raidkon_ufsr_encode_chain(img, clusters, page_type, cluster_type, offsets, chunks.count, &chunks, first_page_prefix, first_page_prefix_len);
+	if (!raidkon_ufsr_encode_chain(img, clusters, page_type, cluster_type, offsets, chunks.count, &chunks, first_page_prefix, first_page_prefix_len)) {
+		efree(offsets);
+		raidkon_ufsr_blob_chunks_free(&chunks);
+
+		return 0;
+	}
 	if (out_start) {
 		*out_start = cursor;
 	}
@@ -191,7 +219,8 @@ int raidkon_ufsr_buckets_plan_record_chunks(
 	int cap = 4;
 
 	memset(out_chunks, 0, sizeof(*out_chunks));
-	out_chunks->chunks = ecalloc(cap, sizeof(char *));
+	out_chunks->chunks = ecalloc((size_t) cap, sizeof(char *));
+	out_chunks->lens = ecalloc((size_t) cap, sizeof(size_t));
 	out_chunks->count = 0;
 
 	for (i = 0; i < record_count; i++) {
@@ -207,38 +236,31 @@ int raidkon_ufsr_buckets_plan_record_chunks(
 
 	for (i = 0; i < record_count; i++) {
 		int rec_len = record_lens[i];
+		int current_len;
 
 		if (rec_len == 0) {
 			continue;
 		}
-		if ((int) ZSTR_LEN(current.s) + rec_len > capacity) {
-			if (ZSTR_LEN(current.s) > 0) {
-				if (out_chunks->count >= cap) {
-					cap *= 2;
-					out_chunks->chunks = erealloc(out_chunks->chunks, cap * sizeof(char *));
-				}
-				out_chunks->chunks[out_chunks->count] = estrdup(ZSTR_VAL(current.s));
-				out_chunks->count++;
+		current_len = current.s != NULL ? (int) ZSTR_LEN(current.s) : 0;
+		if (current_len + rec_len > capacity) {
+			if (current_len > 0) {
+				raidkon_ufsr_blob_chunks_push(
+					out_chunks, ZSTR_VAL(current.s), (size_t) current_len, &cap
+				);
 			}
 			smart_str_free(&current);
-			current.s = zend_string_init(records[i], rec_len, 0);
+			smart_str_appendl(&current, records[i], rec_len);
 			capacity = cont_cap;
 			continue;
 		}
 		smart_str_appendl(&current, records[i], rec_len);
 	}
-	if (ZSTR_LEN(current.s) > 0) {
-		if (out_chunks->count >= cap) {
-			cap *= 2;
-			out_chunks->chunks = erealloc(out_chunks->chunks, cap * sizeof(char *));
-		}
-		out_chunks->chunks[out_chunks->count] = estrdup(ZSTR_VAL(current.s));
-		out_chunks->count++;
+	if (current.s != NULL && ZSTR_LEN(current.s) > 0) {
+		raidkon_ufsr_blob_chunks_push(out_chunks, ZSTR_VAL(current.s), ZSTR_LEN(current.s), &cap);
 	}
 	smart_str_free(&current);
 	if (out_chunks->count == 0) {
-		out_chunks->chunks[0] = estrdup("");
-		out_chunks->count = 1;
+		raidkon_ufsr_blob_chunks_push(out_chunks, "", 0, &cap);
 	}
 
 	return 1;
@@ -256,13 +278,13 @@ uint64_t raidkon_ufsr_buckets_packed_chain_children_end_offset(
 	int header_size = raidkon_ufsr_page_header_size(page_type, clusters, false);
 
 	if (record_chunks->count == 0
-		|| (record_chunks->count == 1 && record_chunks->chunks[0][0] == '\0')) {
+		|| (record_chunks->count == 1 && record_chunks->lens[0] == 0)) {
 		return page_offset + (uint64_t) header_size + (uint64_t) first_page_prefix_len;
 	}
 	{
 		int page_size = raidkon_ufsr_clusters_page_size_bytes(clusters, page_type, cluster_type);
 		int last_idx = record_chunks->count - 1;
-		size_t last_len = strlen(record_chunks->chunks[last_idx]);
+		size_t last_len = record_chunks->lens[last_idx];
 
 		if (last_idx == 0) {
 			return page_offset + (uint64_t) header_size + (uint64_t) first_page_prefix_len + last_len;
@@ -307,10 +329,15 @@ bool raidkon_ufsr_buckets_write_record_chain_sequential(
 	for (i = 1; i < blob_chunks.count; i++) {
 		offsets[i] = offsets[i - 1] + (uint64_t) page_size;
 	}
-	raidkon_ufsr_encode_chain(
+	if (!raidkon_ufsr_encode_chain(
 		img, clusters, page_type, cluster_type, offsets, blob_chunks.count,
 		&blob_chunks, first_page_prefix, first_page_prefix_len
-	);
+	)) {
+		efree(offsets);
+		raidkon_ufsr_blob_chunks_free(&blob_chunks);
+
+		return 0;
+	}
 	if (out_start) {
 		*out_start = cursor;
 	}
@@ -398,6 +425,69 @@ bool raidkon_ufsr_buckets_read_all(
 	}
 
 	return bucket_index == count;
+}
+
+int raidkon_ufsr_buckets_data_byte_offset(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	int data_byte_offset
+)
+{
+	uint64_t cursor = index_page_offset;
+	bool first = 1;
+	int remaining = data_byte_offset;
+
+	while (1) {
+		raidkon_ufsr_page_view_t page;
+		int region_start;
+		int region_bytes;
+
+		if (!raidkon_ufsr_page_read(img, clusters, cursor, -1, -1, &page)) {
+			return -1;
+		}
+		region_start = first ? page.content_offset + RAIDKON_UFSR_INDEX_HEADER_SIZE : page.content_offset;
+		region_bytes = first ? page.content_size - RAIDKON_UFSR_INDEX_HEADER_SIZE : page.content_size;
+		first = 0;
+		if (remaining < region_bytes) {
+			return region_start + remaining;
+		}
+		remaining -= region_bytes;
+		if (page.next_offset == 0) {
+			return -1;
+		}
+		cursor = page.next_offset;
+	}
+}
+
+bool raidkon_ufsr_buckets_read_at(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t index_page_offset,
+	int bucket_index,
+	raidkon_ufsr_bucket_entry_t *out
+)
+{
+	int abs;
+	zend_string *raw;
+
+	abs = raidkon_ufsr_buckets_data_byte_offset(
+		img, clusters, index_page_offset, bucket_index * RAIDKON_UFSR_BUCKET_SIZE
+	);
+	if (abs < 0) {
+		return 0;
+	}
+	raw = raidkon_ufsr_image_read(img, abs, RAIDKON_UFSR_BUCKET_SIZE);
+	if (ZSTR_LEN(raw) < RAIDKON_UFSR_BUCKET_SIZE) {
+		zend_string_release(raw);
+
+		return 0;
+	}
+	out->hash = raidkon_ufsr_wire_u64le(ZSTR_VAL(raw), ZSTR_LEN(raw), 0);
+	out->record_offset = raidkon_ufsr_wire_u64le(ZSTR_VAL(raw), ZSTR_LEN(raw), 8);
+	zend_string_release(raw);
+
+	return 1;
 }
 
 bool raidkon_ufsr_buckets_write_all(
@@ -523,10 +613,12 @@ bool raidkon_ufsr_buckets_write_all(
 		}
 	}
 
-	raidkon_ufsr_encode_chain(
+	if (!raidkon_ufsr_encode_chain(
 		img, clusters, page_type, cluster_type, offsets, offset_count, &chunks,
 		ZSTR_VAL(header_prefix), ZSTR_LEN(header_prefix)
-	);
+	)) {
+		goto fail;
+	}
 
 	zend_string_release(header_prefix);
 	smart_str_free(&blob);

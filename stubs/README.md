@@ -2,7 +2,7 @@
 
 IDE-only заглушки для публичного API расширения **raidkon-unified** (`raidkon\unified\*`).
 
-Runtime — C-расширение `.so` + `src/inc/` при RINIT. Файлы в `stubs/` **не выполняются** в production; они нужны PHPStorm и Intelephense для автодополнения и навигации.
+Runtime — C-расширение `.so` (`.so`-only; `reference/php-inc/` не загружается). Файлы в `stubs/` **не выполняются** в production; они нужны PHPStorm и Intelephense для автодополнения и навигации.
 
 ## Установка (backend / monorepo)
 
@@ -45,7 +45,7 @@ Runtime — C-расширение `.so` + `src/inc/` при RINIT. Файлы �
 | `raidkon\unified\exec` | Execute, parser, registry |
 | `raidkon\unified\exceptions` | FS/exec исключения |
 
-Внутренние provider-бэкенды (`fs/provider/ufsr`, `phar`) не включены.
+Внутренние provider-бэкенды (`fs/provider/ufsr`) не включены.
 
 ## Регенерация
 
@@ -53,4 +53,4 @@ Runtime — C-расширение `.so` + `src/inc/` при RINIT. Файлы �
 php scripts/generate-stubs.php
 ```
 
-Источник: `src/inc/`. Версия пакета синхронизирована с [`VERSION`](../VERSION).
+Источник: `reference/php-inc/`. Версия пакета синхронизирована с [`VERSION`](../VERSION).

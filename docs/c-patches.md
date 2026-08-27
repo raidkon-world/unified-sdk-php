@@ -71,7 +71,7 @@ Namespace `raidkon\unified\serviceBridge\`:
 | `EventNewCall` | `data`, `isCanceled`, `resolve`, `reject` |
 | `SocketException` | (extends `Exception`) |
 
-Реализации Promise: `raidkon\unified\polyfill\async\Promise` / `CallPromise` (`src/inc/polyfill/async/`). Интерфейсы `async\interfaces\PromiseInterface`, `CallPromiseInterface` — `src/inc/async/interfaces/`. Wire-state: `src/c/async/promise.c` (internal `__st_wire_*`).
+Реализации Promise (runtime — C MINIT; reference): `raidkon\unified\polyfill\async\Promise` / `CallPromise` (`reference/php-inc/polyfill/async/`). Интерфейсы — `reference/php-inc/async/interfaces/`. Wire-state: `src/c/async/promise.c` (internal `__st_wire_*`).
 
 ---
 
@@ -117,7 +117,7 @@ opendir(path) → InvokeMeta::dispatchOpendir()
 readdir / closedir / rewinddir — нативный PHP на этом resource
 ```
 
-PHP: `inc/polyfill/stream/EntityDirectoryStream.inc`; bootstrap: `fs/bootstrap.c` (до `invoke.inc`).
+PHP: `reference/php-inc/polyfill/stream/EntityDirectoryStream.inc` (эталон); bootstrap: `fs/bootstrap.c` (до `invoke.inc`).
 
 ---
 
@@ -156,9 +156,13 @@ PHP: `inc/polyfill/stream/EntityDirectoryStream.inc`; bootstrap: `fs/bootstrap.c
 
 ---
 
-## 7. RINIT bootstrap (компиляция PHP из C)
+## 7. RINIT bootstrap
 
-`bootstrap.c` → при каждом request компилирует `.inc` из `extension_dir`:
+`bootstrap.c` → при каждом request:
+
+**По умолчанию (C-only):** ранний выход — символы уже зарегистрированы в C MINIT; `.inc` не компилируются.
+
+**Legacy (`RAIDKON_UNIFIED_INC_LEGACY=1`):** компиляция `.inc` из `extension_dir` в порядке:
 
 ```text
 stream interfaces
@@ -173,25 +177,37 @@ stream interfaces
 
 Порядок MINIT подсистем (`extension.c`): FS → Exec → Stream → Socket bridge.
 
-### 7.1. Путь к inc-free RINIT (FS tail)
+### 7.1. C-only RINIT (по умолчанию)
 
-Цель: убрать компиляцию `.inc` из `raidkon_unified_bootstrap_spl_classes()` при MINIT/RINIT, оставив только C SPL + провайдеры.
+Цель: `.so`-only релиз — в `extension_dir` только `.so`, без `raidkon-unified-*-php-inc.tar.gz`.
 
-| Область | Статус | C-модуль / примечание |
-|---------|--------|------------------------|
-| `RegistryFilesInit` | **C** | `fs/registry_files_init.c` — `raidkon_fs_registry_files_init_apply()`, binding `raidkon_unified_fs_registry_files_init_apply()`; native `Fs::initRegistryFiles` вызывает C напрямую |
-| `fs/provider/phar/Meta`, `PathInfo`, `FileContentStream` | **stub C** | `fs/phar/phar_minit.c` — пустые final-классы для `bootstrap_load_once` |
-| `fs/provider/phar/Fs` | **PHP** | `Fs.inc` (~1k строк, зависит от ext-phar) — полный порт блокирует inc-free phar |
-| `RegistryFiles` / `RegistryEntry` | **SPL stub** | `spl/fs/options.c` — методы пока в `.inc`; нужны для `registry->all()` из C |
-| `async` combinators `all`/`any`/`allSettled` | **stub C** | `async/combinators.c` — pending-only; низкий приоритет |
-| UFSR provider | **частично C** | `fs/ufsr/*` — wire/image/fs в C, остальное через stub + PHP fallback при bootstrap |
+Legacy-переключатель: `RAIDKON_UNIFIED_INC_LEGACY=1` (компиляция `.inc` из `extension_dir` при RINIT; в CI/bootstrap-тестах по умолчанию выключено).
 
-**Следующие шаги (FS):**
+**Ранний выход RINIT** (`bootstrap.c`): `ExecuteRegistry` уже в symbol table **или** (`core_c_ready`: `FsInterface` + `LockOperation` + `Promise` из C MINIT) при отсутствии `INC_LEGACY`.
 
-1. Реализовать `RegistryFiles` / `RegistryEntry` методы в C (`spl/fs/options.c` или отдельный модуль).
-2. Убрать `RegistryFilesInit.inc` из `fs/interfaces.inc` после проверки, что binding доступен до bootstrap.
-3. Портировать `phar\Fs` или оставить opt-in PHP bootstrap (`fs/provider/phar/bootstrap.inc` не в RINIT-списке `fs/bootstrap.c`).
-4. Довести UFSR до полного C (убрать `UfsrFs.inc` из userland bootstrap).
+| Подсистема | C MINIT (без inc) | Всё ещё нужен inc при legacy RINIT | Блокирует dispatch |
+|------------|-------------------|-------------------------------------|--------------------|
+| **async** | классы, `await`, combinators stub | — | нет |
+| **http** | классы, `fetch()`, transport | — | нет |
+| **stream** | enums, interfaces, `EntityDirectoryStream`, proxy/polyfill classes, `toResource`, `stream_select`, wrapper, overrides | `func_internal.inc` (вспомогательные `isSelectInterrupted` и др. — в C инлайн внутри `stream_select`) | нет |
+| **fs SPL** | interfaces, Path, Entity, Finder, registries, iterators, polyfill SPL classes | — | нет |
+| **fs polyfill dispatch** | `InvokeMeta`, `raidkon_unified_fs_invoke_*`, `polyfill\fs\{stat,fopen,…}` (`invoke_meta.c`, `func.c`) | — | нет |
+| **exec** | enums, interfaces, parser, models, process, `ExecuteRegistry`, `polyfill\exec\{exec,system,…}` | polyfill exec aux (`NativeProxy`, `PopenRegistry`, …) — только при `INC_LEGACY=1` без полного C MINIT | нет |
+| **UFSR** | wire/format/image/fs/mutator/content_stream в C | reference PHP writers/readers в `reference/php-inc/fs/provider/ufsr/` | частично |
+
+**Release-путь (future-0.1.0+)**
+
+1. **`.so`-only** (по умолчанию в CI): GitHub Release публикует `raidkon-unified-<ver>.so` и `raidkon-unified.alpine.<ver>.so`; UFSR suite 619/619 (`php tests/ufsr/run-tests.php`).
+2. **Cross-SDK / IDE**: `reference/php-inc/` в репозитории — эталон контрактов; stubs генерируются через `scripts/generate-stubs.php`. Legacy `*-php-inc.tar.gz` (до v1.0.12) — только для старых downstream.
+3. **`RAIDKON_UNIFIED_INC_LEGACY=1`**: legacy RINIT с компиляцией `.inc` из `extension_dir` (dev/отладка).
+
+**config.m4:** без `polyfill_stubs.c` / `ufsr_stubs.c` — реальные модули `spl/fs/polyfill/*`, `fs/ufsr/*`.
+
+**Следующие шаги**
+
+1. UFSR opt-in PHP в C или отдельный пакет.
+2. Экспорт `polyfill\stream\isSelectInterrupted` и прочих `func_internal` в C (сейчас инлайн, inc остаётся для legacy RINIT).
+3. Обновить downstream (`fetch-release-deps.sh` в codeguard*), если ещё ожидают `*-php-inc.tar.gz`.
 
 ---
 
@@ -222,7 +238,7 @@ stream interfaces
 ## 10. Что не патчится в unified C
 
 - Polyfill-функции `raidkon\unified\polyfill\fs\{name}` — только PHP bootstrap (`polyfill/fs/func.inc`).
-- Бизнес-логика UFSR — PHP в `fs/provider/ufsr/`; C делает dispatch и bootstrap.
+- Бизнес-логика UFSR — C в `src/c/fs/ufsr/`; эталон PHP — `reference/php-inc/fs/provider/ufsr/`.
 - Публичный OOP API (`Path`, `Finder`, `FsRegistry`) — PHP inc, не C overrides.
 - Глобальные FS builtins и `file://` hooks — вне `raidkon_unified` (opcache runtime sibling).
 

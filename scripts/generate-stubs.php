@@ -2,13 +2,13 @@
 declare(strict_types=1);
 
 /**
- * Generate IDE stubs from src/inc/ into stubs/.
+ * Generate IDE stubs from reference/php-inc/ into stubs/.
  *
  * Usage: php scripts/generate-stubs.php
  */
 
 $root = \dirname(__DIR__);
-$srcInc = $root . '/src/inc';
+$srcInc = $root . '/reference/php-inc';
 $stubsDir = $root . '/stubs';
 
 /** @var list<string> */
@@ -46,7 +46,7 @@ $includeFiles = [
 ];
 
 if (!\is_dir($srcInc)) {
-	fwrite(STDERR, "src/inc not found: {$srcInc}\n");
+	fwrite(STDERR, "reference/php-inc not found: {$srcInc}\n");
 	exit(1);
 }
 

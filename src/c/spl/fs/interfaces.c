@@ -44,7 +44,6 @@ static void raidkon_spl_fs_register_string_enum_case(zend_class_entry *ce, const
 
 	ZVAL_STR(&backing, str);
 	zend_enum_add_case_cstr(ce, case_name, &backing);
-	zend_string_release(str);
 }
 
 static void raidkon_spl_fs_register_long_enum_case(zend_class_entry *ce, const char *case_name, zend_long value)

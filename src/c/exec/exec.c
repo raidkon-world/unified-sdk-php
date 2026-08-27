@@ -15,6 +15,9 @@
 #include "exec_ini.h"
 #include "exec_internal.h"
 #include "exec_classes.h"
+#include "exec_parser.h"
+#include "exec_execute.h"
+#include "exec_polyfill_aux.h"
 #include "process_resource.h"
 
 void raidkon_unified_exec_minit(int module_number, int module_type)
@@ -33,4 +36,11 @@ void raidkon_unified_exec_mshutdown(int module_number, int module_type)
 	raidkon_unified_exec_classes_mshutdown();
 	raidkon_unified_process_resource_mshutdown();
 	raidkon_unified_exec_php_ini_mshutdown(module_number, module_type);
+}
+
+void raidkon_unified_exec_rshutdown(void)
+{
+	raidkon_unified_exec_polyfill_aux_rshutdown();
+	raidkon_unified_exec_execute_rshutdown();
+	raidkon_unified_exec_parser_rshutdown();
 }

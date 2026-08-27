@@ -3,7 +3,7 @@
  *
  * При MINIT override'ы сохраняют оригинальные zif_handler в raidkon_unified_orig_*.
  * native_call временно восстанавливает handler в function_table, вызывает функцию
- * через call_user_function и возвращает наш override на место — даже при исключении.
+ * через zend_call_known_function и возвращает наш override на место — даже при исключении.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -48,8 +48,7 @@ zend_result raidkon_unified_exec_native_call(
 	zend_function *func;
 	zif_handler orig;
 	zif_handler current;
-	zval func_zv;
-	zend_result result;
+	zend_result result = FAILURE;
 
 	if (!internal || !return_value) {
 		return FAILURE;
@@ -68,19 +67,18 @@ zend_result raidkon_unified_exec_native_call(
 	current = func->internal_function.handler;
 	func->internal_function.handler = orig;
 
-	ZVAL_STRING(&func_zv, internal);
 	{
 		zend_bool bailout = 0;
 
 		zend_try {
-			result = call_user_function(EG(function_table), NULL, &func_zv, return_value, num_args, args);
+			zend_call_known_function(func, NULL, NULL, return_value, num_args, args, NULL);
+			result = EG(exception) ? FAILURE : SUCCESS;
 		} zend_catch {
 			bailout = 1;
 		} zend_end_try();
 
 		/* Handler обязательно возвращаем до bail out, иначе override потеряется. */
 		func->internal_function.handler = current;
-		zval_ptr_dtor(&func_zv);
 
 		if (bailout) {
 			zend_bailout();

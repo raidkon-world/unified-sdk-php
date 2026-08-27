@@ -68,6 +68,10 @@ static void raidkon_unified_stream_manifest_dispatch(
 	}
 
 	if (raidkon_unified_stream_invoke_meta_forward_args(internal, &php_args, return_value) == FAILURE) {
+		if (EG(exception)) {
+			zval_ptr_dtor(&php_args);
+			return;
+		}
 		if (orig_handler) {
 			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 		} else {

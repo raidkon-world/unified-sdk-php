@@ -18,6 +18,8 @@ void raidkon_unified_spl_fs_entity_minit(void);
 void raidkon_unified_spl_fs_entity_mshutdown(void);
 void raidkon_unified_spl_fs_iterators_minit(void);
 void raidkon_unified_spl_fs_iterators_mshutdown(void);
+void raidkon_unified_spl_fs_registry_files_minit(void);
+void raidkon_unified_spl_fs_registry_files_mshutdown(void);
 
 void raidkon_unified_spl_fs_minit(void)
 {
@@ -27,6 +29,7 @@ void raidkon_unified_spl_fs_minit(void)
 	raidkon_unified_spl_fs_path_minit();
 	raidkon_unified_spl_fs_entity_minit();
 	raidkon_unified_spl_fs_iterators_minit();
+	raidkon_unified_spl_fs_registry_files_minit();
 	raidkon_unified_spl_fs_polyfill_minit();
 	raidkon_fs_native_attach_interfaces();
 }
@@ -34,6 +37,7 @@ void raidkon_unified_spl_fs_minit(void)
 void raidkon_unified_spl_fs_mshutdown(void)
 {
 	raidkon_unified_spl_fs_polyfill_mshutdown();
+	raidkon_unified_spl_fs_registry_files_mshutdown();
 	raidkon_unified_spl_fs_iterators_mshutdown();
 	raidkon_unified_spl_fs_entity_mshutdown();
 	raidkon_unified_spl_fs_path_mshutdown();

@@ -104,9 +104,18 @@ function optionFromDescriptorSpec(
 	);
 }
 
+function isProcessHandle(mixed $handle): bool
+{
+	if (\is_resource($handle)) {
+		return true;
+	}
+
+	return \is_object($handle) && isProcessResource($handle);
+}
+
 function resolveUnifiedProcess(mixed $handle): ?ExecuteProcessInterface
 {
-	if (!\is_resource($handle)) {
+	if (!isProcessHandle($handle)) {
 		return null;
 	}
 

@@ -4,7 +4,7 @@
 
 **Не предназначен для application-кода** — используйте [php-api-public.md](php-api-public.md) и [polyfill.md](polyfill.md).
 
-**Исходники:** `ext/raidkon-unified/sdk/php/src/inc/`
+**Эталон:** `ext/raidkon-unified/sdk/php/reference/php-inc/`
 
 **Связанные документы:**
 

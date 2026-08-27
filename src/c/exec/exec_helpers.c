@@ -1,0 +1,160 @@
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include "exec_helpers.h"
+#include "../raidkon_php_compat.h"
+
+zend_class_entry *raidkon_exec_lookup_class(const char *fqcn)
+{
+	zend_string *lcname = zend_string_tolower(zend_string_init(fqcn, strlen(fqcn), 0));
+	zend_class_entry *ce = NULL;
+
+	if (CG(class_table)) {
+		ce = zend_hash_find_ptr(CG(class_table), lcname);
+	}
+	if (!ce && EG(class_table)) {
+		ce = zend_hash_find_ptr(EG(class_table), lcname);
+	}
+	zend_string_release(lcname);
+
+	return ce;
+}
+
+zend_result raidkon_exec_call_static(
+	zend_class_entry *ce,
+	const char *method,
+	zval *args,
+	uint32_t num_args,
+	zval *return_value
+)
+{
+	if (!ce) {
+		return FAILURE;
+	}
+
+	zend_function *fn = zend_hash_str_find_ptr_lc(&ce->function_table, method, strlen(method));
+
+	if (!fn) {
+		fn = zend_hash_str_find_ptr(&ce->function_table, method, strlen(method));
+	}
+
+	if (!fn) {
+		return FAILURE;
+	}
+
+	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+		&& (strcmp(method, "run") == 0 || strcmp(method, "dispatch") == 0)
+	) {
+		fprintf(stderr, "[embed] call_static %s fn=%p ce=%s arg0=%d arg1=%d\n",
+			method, (void *) fn, ce->name->val, num_args > 0 ? (int) Z_TYPE(args[0]) : -1,
+			num_args > 1 ? (int) Z_TYPE(args[1]) : -1);
+	}
+
+	zend_call_known_function(fn, NULL, ce, return_value, num_args, args, NULL);
+
+	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+		&& strcmp(method, "dispatch") == 0
+	) {
+		fprintf(stderr, "[embed] call_static dispatch returned ex=%d\n", EG(exception) ? 1 : 0);
+	}
+
+	return EG(exception) ? FAILURE : SUCCESS;
+}
+
+zend_function *raidkon_exec_lookup_method(zend_class_entry *ce, const char *method)
+{
+	zend_function *fn;
+
+	if (!ce || !method) {
+		return NULL;
+	}
+
+	fn = zend_hash_str_find_ptr_lc(&ce->function_table, method, strlen(method));
+	if (!fn) {
+		fn = zend_hash_str_find_ptr(&ce->function_table, method, strlen(method));
+	}
+
+	return fn;
+}
+
+zend_result raidkon_exec_call_user(const char *fqfn, zval *args, uint32_t num_args, zval *return_value)
+{
+	zval func;
+
+	ZVAL_STRING(&func, fqfn);
+	if (call_user_function(EG(function_table), NULL, &func, return_value, num_args, args) != SUCCESS) {
+		zval_ptr_dtor(&func);
+		return FAILURE;
+	}
+	zval_ptr_dtor(&func);
+
+	return EG(exception) ? FAILURE : SUCCESS;
+}
+
+zend_object *raidkon_exec_enum_case(zend_class_entry *ce, const char *case_name)
+{
+	zend_string *name = zend_string_init(case_name, strlen(case_name), 0);
+	zend_object *obj = NULL;
+
+	obj = zend_enum_get_case(ce, name);
+	zend_string_release(name);
+
+	return obj;
+}
+
+zend_object *raidkon_exec_enum_case_long(zend_class_entry *ce, zend_long value)
+{
+	zend_object *obj = NULL;
+
+	if (!ce) {
+		return NULL;
+	}
+
+	if (zend_enum_get_case_by_value(&obj, ce, value, NULL, 0) != SUCCESS) {
+		return NULL;
+	}
+
+	return obj;
+}
+
+void raidkon_exec_throw(const char *exception_fqcn, const char *message)
+{
+	zend_class_entry *ce = raidkon_exec_lookup_class(exception_fqcn);
+
+	if (!ce) {
+		ce = zend_ce_exception;
+	}
+	zend_throw_exception(ce, message, 0);
+}
+
+zend_class_entry *raidkon_exec_register_final_class(const char *fqcn, const zend_function_entry *methods)
+{
+	zend_class_entry ce;
+	zend_class_entry *registered;
+
+	INIT_CLASS_ENTRY(ce, fqcn, methods);
+	registered = zend_register_internal_class_ex(&ce, NULL);
+	registered->ce_flags |= ZEND_ACC_FINAL;
+
+	return registered;
+}
+
+zend_class_entry *raidkon_exec_register_class(const char *fqcn, const zend_function_entry *methods)
+{
+	zend_class_entry ce;
+
+	INIT_CLASS_ENTRY(ce, fqcn, methods);
+
+	return zend_register_internal_class_ex(&ce, NULL);
+}
+
+void raidkon_exec_copy_property(zend_object *obj, const char *name, zval *value)
+{
+	zend_update_property(obj->ce, obj, name, strlen(name), value);
+}
+
+zval *raidkon_exec_read_property(zend_object *obj, const char *name)
+{
+	return zend_read_property(obj->ce, obj, name, strlen(name), 0, NULL);
+}

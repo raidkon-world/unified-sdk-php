@@ -134,12 +134,139 @@ PHP_METHOD(Entity, exists)
 	zval_ptr_dtor(&info);
 }
 
+PHP_METHOD(Entity, isFile)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isFile", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, isDir)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isDir", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, isLink)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isLink", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, isReadable)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isReadable", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, isWritable)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isWritable", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, isExecutable)
+{
+	zval info;
+
+	zend_call_method_with_0_params(
+		Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), NULL, "getInfo", &info);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	zend_call_method_with_0_params(Z_OBJ(info), Z_OBJCE(info), NULL, "isExecutable", return_value);
+	zval_ptr_dtor(&info);
+}
+
+PHP_METHOD(Entity, basename)
+{
+	zend_string *suffix = NULL;
+	raidkon_fs_entity_object *entity = raidkon_fs_entity_from_obj(Z_OBJ_P(ZEND_THIS));
+	zval path_info, basename_zv;
+	zend_string *basename;
+
+	ZEND_PARSE_PARAMETERS_START(0, 1)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_STR_OR_NULL(suffix)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (Z_ISUNDEF(entity->path)) {
+		RETURN_EMPTY_STRING();
+	}
+
+	zend_call_method_with_0_params(
+		Z_OBJ(entity->path), Z_OBJCE(entity->path), NULL, "getInfo", &path_info);
+	if (EG(exception) || Z_TYPE(path_info) != IS_OBJECT) {
+		zval_ptr_dtor(&path_info);
+		RETURN_EMPTY_STRING();
+	}
+
+	zend_call_method_with_0_params(
+		Z_OBJ(path_info), Z_OBJCE(path_info), NULL, "getBasename", &basename_zv);
+	zval_ptr_dtor(&path_info);
+	if (EG(exception) || Z_TYPE(basename_zv) != IS_STRING) {
+		zval_ptr_dtor(&basename_zv);
+		RETURN_EMPTY_STRING();
+	}
+
+	basename = Z_STR(basename_zv);
+	if (suffix && ZSTR_LEN(suffix) > 0 && ZSTR_LEN(basename) >= ZSTR_LEN(suffix)
+		&& memcmp(ZSTR_VAL(basename) + ZSTR_LEN(basename) - ZSTR_LEN(suffix), ZSTR_VAL(suffix), ZSTR_LEN(suffix)) == 0) {
+		RETVAL_STRINGL(ZSTR_VAL(basename), ZSTR_LEN(basename) - ZSTR_LEN(suffix));
+		zval_ptr_dtor(&basename_zv);
+		return;
+	}
+
+	RETURN_COPY_VALUE(&basename_zv);
+}
+
 static const zend_function_entry raidkon_fs_entity_methods[] = {
 	PHP_ME(Entity, __construct, arginfo_raidkon_fs_entity_ctor, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, __toString, arginfo_raidkon_spl_fs_to_string, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, getPath, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, getInfo, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, exists, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isFile, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isDir, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isLink, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isReadable, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isWritable, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, isExecutable, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, basename, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
