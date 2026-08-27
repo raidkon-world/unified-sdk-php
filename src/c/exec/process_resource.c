@@ -24,6 +24,8 @@ typedef struct {
 
 static int le_raidkon_unified_process;
 
+static HashTable raidkon_deferred_process_handlers;
+
 static zend_class_entry *raidkon_unified_process_lookup_interface_ce(const char *name)
 {
 	zend_string *ce_name;
@@ -276,6 +278,39 @@ void raidkon_unified_process_resource_clear_handler(zval *value)
 	data->handler = NULL;
 }
 
+void raidkon_unified_process_resource_defer_handler_release(zend_object *handler)
+{
+	if (!handler) {
+		return;
+	}
+
+	zend_hash_index_update_ptr(
+		&raidkon_deferred_process_handlers,
+		(zend_ulong) handler->handle,
+		handler
+	);
+}
+
+void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
+{
+	zend_ulong key;
+	zend_object *handler;
+
+	if (zend_hash_num_elements(&raidkon_deferred_process_handlers) == 0) {
+		return;
+	}
+
+	zend_gc_collect_cycles();
+
+	ZEND_HASH_FOREACH_NUM_KEY_PTR(&raidkon_deferred_process_handlers, key, handler) {
+		if (handler) {
+			OBJ_RELEASE(handler);
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	zend_hash_clean(&raidkon_deferred_process_handlers);
+}
+
 void raidkon_unified_process_resource_destroy(zval *value)
 {
 	if (!raidkon_unified_process_resource_is(value)) {
@@ -302,10 +337,13 @@ void raidkon_unified_process_resource_minit(void)
 		"raidkon unified process",
 		MODULE_PERSISTENT
 	);
+	zend_hash_init(&raidkon_deferred_process_handlers, 4, NULL, NULL, 0);
 }
 
 void raidkon_unified_process_resource_mshutdown(void)
 {
+	raidkon_unified_process_resource_flush_deferred_handler_releases();
+	zend_hash_destroy(&raidkon_deferred_process_handlers);
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_polyfill_exec_create_resource, 0, 1, IS_RESOURCE, 0)

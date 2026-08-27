@@ -2428,6 +2428,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		return;
 	}
 
+	raidkon_unified_process_resource_flush_deferred_handler_releases();
+
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 		fprintf(stderr, "[embed] polyfill_proc_open enter\n");
 		if (Z_TYPE_P(command) == IS_STRING) {
@@ -3221,16 +3223,24 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				raidkon_unified_process_resource_mark_orphan_retained(process);
 			} else if (!has_open_pipes) {
 				raidkon_unified_exec_orphan_hooks_only(unified);
+				if (Z_TYPE(should_release) != IS_TRUE) {
+					raidkon_unified_process_resource_clear_handler(process);
+					raidkon_unified_process_resource_defer_handler_release(unified);
+				}
 			}
 		}
 		zval_ptr_dtor(&should_release);
 		ZVAL_UNDEF(&should_release);
 
 		raidkon_unified_process_resource_mark_closed(process);
-		raidkon_unified_process_resource_destroy(process);
 	}
 
 	zval_ptr_dtor(&pipe_streams);
+
+	if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
+		raidkon_unified_process_resource_destroy(process);
+	}
+
 	RETURN_LONG(exit_code);
 }
 
