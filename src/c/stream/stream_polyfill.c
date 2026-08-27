@@ -2120,11 +2120,6 @@ static php_stream *raidkon_stream_from_zval(zval *zv)
 		return NULL;
 	}
 
-	stream = (php_stream *) zend_fetch_resource_ex(Z_RES_P(zv), NULL, php_stream_rsc_type_name);
-	if (stream) {
-		return stream;
-	}
-
 	php_stream_from_zval_no_verify(stream, zv);
 
 	return stream;
