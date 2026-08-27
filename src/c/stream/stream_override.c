@@ -1,5 +1,6 @@
 /*
- * Перехват internal PHP stream_select и переадресация в polyfill\stream\stream_select().
+ * Перехват internal PHP stream_select и переадресация в polyfill C handler.
+ * stream_select($read, $write, $except) требует by-ref — не копировать аргументы в массив.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -15,6 +16,8 @@
 #define RAIDKON_STREAM_OVERRIDE_ORIG_EXTERN(name) extern zif_handler raidkon_unified_orig_##name;
 RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_ORIG_EXTERN)
 #undef RAIDKON_STREAM_OVERRIDE_ORIG_EXTERN
+
+extern void zif_raidkon_unified_polyfill_stream_stream_select(INTERNAL_FUNCTION_PARAMETERS);
 
 static void raidkon_unified_stream_override_internal_handler(
 	const char *name,
@@ -51,45 +54,10 @@ static void raidkon_unified_stream_restore_internal_handler(
 	}
 }
 
-static void raidkon_unified_stream_manifest_dispatch(
-	INTERNAL_FUNCTION_PARAMETERS,
-	const char *internal,
-	zif_handler orig_handler
-)
+static void raidkon_unified_stream_select_override(INTERNAL_FUNCTION_PARAMETERS)
 {
-	uint32_t num_args = ZEND_NUM_ARGS();
-	zval php_args;
-
-	array_init(&php_args);
-	for (uint32_t i = 1; i <= num_args; i++) {
-		zval *arg = ZEND_CALL_ARG(execute_data, i);
-		Z_TRY_ADDREF_P(arg);
-		add_next_index_zval(&php_args, arg);
-	}
-
-	if (raidkon_unified_stream_invoke_meta_forward_args(internal, &php_args, return_value) == FAILURE) {
-		if (EG(exception)) {
-			zval_ptr_dtor(&php_args);
-			return;
-		}
-		if (orig_handler) {
-			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-		} else {
-			RETURN_FALSE;
-		}
-	}
-
-	zval_ptr_dtor(&php_args);
+	zif_raidkon_unified_polyfill_stream_stream_select(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
-
-#define RAIDKON_STREAM_OVERRIDE_BODY(name) \
-static void raidkon_unified_##name##_override(INTERNAL_FUNCTION_PARAMETERS) \
-{ \
-	raidkon_unified_stream_manifest_dispatch(INTERNAL_FUNCTION_PARAM_PASSTHRU, #name, raidkon_unified_orig_##name); \
-}
-
-RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_BODY)
-#undef RAIDKON_STREAM_OVERRIDE_BODY
 
 #define RAIDKON_STREAM_OVERRIDE_SETUP(name) \
 	raidkon_unified_stream_override_internal_handler( \
@@ -103,6 +71,11 @@ RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_BODY)
 	raidkon_unified_orig_##name = NULL;
 
 void raidkon_unified_stream_override_minit(void)
+{
+	RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_SETUP)
+}
+
+void raidkon_unified_stream_override_rinit(void)
 {
 	RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_SETUP)
 }

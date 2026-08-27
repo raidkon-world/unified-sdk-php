@@ -6,6 +6,7 @@
 void raidkon_unified_stream_register_functions(int module_number);
 
 void raidkon_unified_stream_override_minit(void);
+void raidkon_unified_stream_override_rinit(void);
 void raidkon_unified_stream_override_mshutdown(void);
 
 zend_result raidkon_unified_stream_invoke_meta_forward_args(

@@ -82,6 +82,7 @@ PHP_RINIT_FUNCTION(raidkon_unified)
 	if (!raidkon_unified_should_defer_embed_bootstrap()) {
 		raidkon_unified_bootstrap_rinit();
 	}
+	raidkon_unified_stream_rinit();
 	raidkon_unified_service_bridge_rinit();
 	raidkon_async_rinit();
 	return SUCCESS;

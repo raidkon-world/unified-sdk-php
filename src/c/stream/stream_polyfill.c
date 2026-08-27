@@ -19,6 +19,14 @@
 #include <poll.h>
 #include <sys/file.h>
 
+#if defined(__GNUC__)
+extern void rcg_embed_stream_select_enter(void) __attribute__((weak));
+extern void rcg_embed_stream_select_leave(void) __attribute__((weak));
+#endif
+
+static bool raidkon_stream_watch_has_unified_io(zval *read, zval *write, zval *except);
+static bool raidkon_stream_has_watch_streams(zval *read, zval *write, zval *except);
+
 zend_class_entry *raidkon_unified_resource_stream_ce;
 zend_class_entry *raidkon_unified_proxy_native_stream_ce;
 zend_class_entry *raidkon_unified_directory_proxy_stream_ce;
@@ -34,27 +42,73 @@ static zend_class_entry *raidkon_stream_lookup_class(const char *name)
 	return ce;
 }
 
+static int raidkon_stream_select_depth_local = 0;
+
+static bool raidkon_stream_select_depth_active(void)
+{
+	return raidkon_stream_select_depth_local > 0;
+}
+
 static void raidkon_stream_embed_select_depth(bool enter)
 {
-	static zend_class_entry *embed_executer_ce = NULL;
-	zend_function *fn;
-	zval ret;
-	const char *method = enter ? "enterStreamSelect" : "leaveStreamSelect";
+	if (enter) {
+		if (raidkon_stream_select_depth_local == 0) {
+#if defined(__GNUC__)
+			if (rcg_embed_stream_select_enter) {
+				rcg_embed_stream_select_enter();
+			}
+#endif
+			static zend_class_entry *embed_executer_ce = NULL;
+			zend_function *fn;
+			zval ret;
 
-	if (!embed_executer_ce) {
-		embed_executer_ce = raidkon_stream_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
-	}
-	if (!embed_executer_ce) {
+			if (!embed_executer_ce) {
+				embed_executer_ce = raidkon_stream_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+			}
+			if (embed_executer_ce) {
+				fn = zend_hash_str_find_ptr(
+					&embed_executer_ce->function_table,
+					"enterStreamSelect",
+					sizeof("enterStreamSelect") - 1
+				);
+				if (fn) {
+					zend_call_known_function(fn, NULL, embed_executer_ce, &ret, 0, NULL, NULL);
+					zval_ptr_dtor(&ret);
+				}
+			}
+		}
+		raidkon_stream_select_depth_local++;
 		return;
 	}
 
-	fn = zend_hash_str_find_ptr(&embed_executer_ce->function_table, method, strlen(method));
-	if (!fn) {
-		return;
+	if (raidkon_stream_select_depth_local > 0) {
+		raidkon_stream_select_depth_local--;
 	}
+	if (raidkon_stream_select_depth_local == 0) {
+#if defined(__GNUC__)
+		if (rcg_embed_stream_select_leave) {
+			rcg_embed_stream_select_leave();
+		}
+#endif
+		static zend_class_entry *embed_executer_ce = NULL;
+		zend_function *fn;
+		zval ret;
 
-	zend_call_known_function(fn, NULL, embed_executer_ce, &ret, 0, NULL, NULL);
-	zval_ptr_dtor(&ret);
+		if (!embed_executer_ce) {
+			embed_executer_ce = raidkon_stream_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+		}
+		if (embed_executer_ce) {
+			fn = zend_hash_str_find_ptr(
+				&embed_executer_ce->function_table,
+				"leaveStreamSelect",
+				sizeof("leaveStreamSelect") - 1
+			);
+			if (fn) {
+				zend_call_known_function(fn, NULL, embed_executer_ce, &ret, 0, NULL, NULL);
+				zval_ptr_dtor(&ret);
+			}
+		}
+	}
 }
 
 static bool raidkon_stream_is_embed_host(void)
@@ -62,6 +116,66 @@ static bool raidkon_stream_is_embed_host(void)
 	const char *embed = getenv("EMBED_UFSR_PATH");
 
 	return embed && embed[0] != '\0';
+}
+
+static bool raidkon_stream_write_watch_empty(zval *write)
+{
+	return !write || Z_TYPE_P(write) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL_P(write)) == 0;
+}
+
+static bool raidkon_stream_use_embed_select_path(zval *read, zval *write, zval *except)
+{
+	if (!raidkon_stream_has_watch_streams(read, write, except)) {
+		return false;
+	}
+
+	if (raidkon_stream_is_embed_host()
+		|| raidkon_stream_watch_has_unified_io(read, write, except)) {
+		return true;
+	}
+
+	/* PHP core stream_select(false) when write=[] but read/except watch (ProcOpen after GO). */
+	return raidkon_stream_write_watch_empty(write)
+		&& (
+			(read && Z_TYPE_P(read) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL_P(read)) > 0)
+			|| (except && Z_TYPE_P(except) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL_P(except)) > 0)
+		);
+}
+
+static bool raidkon_stream_embed_has_deferred_proc(void)
+{
+	static zend_class_entry *embed_executer_ce = NULL;
+	zend_function *fn;
+	zval ret;
+
+	if (!raidkon_stream_is_embed_host()) {
+		return false;
+	}
+
+	if (!embed_executer_ce) {
+		embed_executer_ce = raidkon_stream_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+	}
+	if (!embed_executer_ce) {
+		return false;
+	}
+
+	fn = zend_hash_str_find_ptr(
+		&embed_executer_ce->function_table,
+		"hasAnyDeferredCommandStarts",
+		sizeof("hasAnyDeferredCommandStarts") - 1
+	);
+	if (!fn) {
+		return false;
+	}
+
+	zend_call_known_function(fn, NULL, embed_executer_ce, &ret, 0, NULL, NULL);
+	if (Z_TYPE(ret) == IS_TRUE) {
+		zval_ptr_dtor(&ret);
+		return true;
+	}
+	zval_ptr_dtor(&ret);
+
+	return false;
 }
 
 static zend_result raidkon_stream_call_user(const char *fqfn, zval *ret, uint32_t argc, zval *args)
@@ -2184,6 +2298,57 @@ static bool raidkon_stream_watch_all_unified_io(zval *read, zval *write, zval *e
 	return 1;
 }
 
+static bool raidkon_stream_embed_handler_select_ready(
+	zval *stream_zv,
+	bool watch_read,
+	bool watch_write,
+	bool watch_except
+)
+{
+	zval args[1], meta, ret;
+	zend_object *handler;
+	const char *method = NULL;
+
+	if (!raidkon_stream_is_embed_host() || Z_TYPE_P(stream_zv) != IS_RESOURCE) {
+		return false;
+	}
+
+	ZVAL_COPY(&args[0], stream_zv);
+	if (raidkon_stream_call_php("stream_get_meta_data", &meta, 1, args) != SUCCESS) {
+		zval_ptr_dtor(&args[0]);
+		return false;
+	}
+	zval_ptr_dtor(&args[0]);
+
+	{
+		zval *wd = zend_hash_str_find(Z_ARRVAL(meta), "wrapper_data", sizeof("wrapper_data") - 1);
+		if (!wd || Z_TYPE_P(wd) != IS_OBJECT) {
+			zval_ptr_dtor(&meta);
+			return false;
+		}
+		handler = Z_OBJ_P(wd);
+	}
+
+	if (watch_write) {
+		method = "isWritableForSelect";
+	} else if (watch_read) {
+		method = "isReadableForSelect";
+	} else if (watch_except) {
+		method = "isExceptForSelect";
+	}
+	if (!method) {
+		zval_ptr_dtor(&meta);
+		return false;
+	}
+
+	zend_call_method(handler, handler->ce, NULL, method, strlen(method), &ret, 0, NULL, NULL);
+	bool ready = !EG(exception) && Z_TYPE(ret) == IS_TRUE;
+	zval_ptr_dtor(&ret);
+	zval_ptr_dtor(&meta);
+
+	return ready;
+}
+
 static int raidkon_stream_select_filter_ready(
 	zval *arr,
 	bool watch_read,
@@ -2205,15 +2370,33 @@ static int raidkon_stream_select_filter_ready(
 		return 0;
 	}
 
+	/* Embed phpbin: proc stdin pipes stay writable until nested eval (buffered in PHP). */
+	if (watch_write && raidkon_stream_is_embed_host()
+		&& zend_hash_num_elements(Z_ARRVAL_P(arr)) > 0) {
+		return (int) zend_hash_num_elements(Z_ARRVAL_P(arr));
+	}
+
 	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(arr), idx, key, zv) {
 		php_stream *stream = raidkon_stream_from_zval(zv);
+		bool checked = false;
+		bool is_ready = false;
 
-		if (!stream || !raidkon_unified_stream_is_io_selectable(stream)) {
+		if (stream && raidkon_unified_stream_is_io_selectable(stream)) {
+			if (!raidkon_stream_select_depth_active()) {
+				raidkon_unified_stream_sync_poll_pipe(stream, watch_write);
+			}
+			is_ready = raidkon_unified_stream_check_select_ready(stream, watch_read, watch_write, watch_except);
+			checked = true;
+		} else if (raidkon_stream_is_embed_host()) {
+			is_ready = raidkon_stream_embed_handler_select_ready(zv, watch_read, watch_write, watch_except);
+			checked = true;
+		}
+
+		if (!checked) {
 			continue;
 		}
 
-		raidkon_unified_stream_sync_poll_pipe(stream, watch_write);
-		if (raidkon_unified_stream_check_select_ready(stream, watch_read, watch_write, watch_except)) {
+		if (is_ready) {
 			ready_count++;
 			continue;
 		}
@@ -2497,19 +2680,23 @@ static double raidkon_stream_now_seconds(void)
 
 PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 {
-	zval *read, *write, *except;
+	zval *read = NULL, *write = NULL, *except = NULL;
 	zend_long seconds = 0, microseconds = 0;
 	double deadline = 0.0;
 	bool has_deadline = 0;
+	bool embed_select_guard = 0;
 
-	ZEND_PARSE_PARAMETERS_START(4, 5)
-		Z_PARAM_ZVAL(read)
-		Z_PARAM_ZVAL(write)
-		Z_PARAM_ZVAL(except)
-		Z_PARAM_LONG(seconds)
-		Z_PARAM_OPTIONAL
-		Z_PARAM_LONG(microseconds)
-	ZEND_PARSE_PARAMETERS_END();
+	if (zend_parse_parameters(
+			ZEND_NUM_ARGS(),
+			"a!a!a!l|l",
+			&read,
+			&write,
+			&except,
+			&seconds,
+			&microseconds
+		) == FAILURE) {
+		RETURN_THROWS();
+	}
 
 	if (seconds != 0 || microseconds != 0) {
 		has_deadline = 1;
@@ -2532,6 +2719,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				}
 				if (except && Z_TYPE_P(except) == IS_ARRAY) {
 					zend_hash_clean(Z_ARRVAL_P(except));
+				}
+				if (embed_select_guard) {
+					raidkon_stream_embed_select_depth(false);
+					embed_select_guard = 0;
 				}
 				RETURN_LONG(0);
 			}
@@ -2578,6 +2769,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				if (except && Z_TYPE_P(except) == IS_ARRAY) {
 					zend_hash_clean(Z_ARRVAL_P(except));
 				}
+				if (embed_select_guard) {
+					raidkon_stream_embed_select_depth(false);
+					embed_select_guard = 0;
+				}
 				RETURN_LONG(0);
 			}
 			if (raidkon_stream_has_watch_streams(read, write, except)) {
@@ -2590,94 +2785,238 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 			}
 		}
 
-		if (raidkon_stream_is_embed_host()
-			&& raidkon_stream_watch_has_unified_io(
-				Z_TYPE(r) == IS_ARRAY ? &r : NULL,
-				Z_TYPE(w) == IS_ARRAY ? &w : NULL,
-				Z_TYPE(e) == IS_ARRAY ? &e : NULL
-			)
+		if (raidkon_stream_use_embed_select_path(read, write, except)
+			&& raidkon_stream_has_watch_streams(read, write, except)
 		) {
 			zend_result embed_select_result;
+			zend_long ready_count;
 
-			raidkon_stream_embed_select_depth(true);
-			embed_select_result = raidkon_stream_select_embed_unified(
-				Z_TYPE(r) == IS_ARRAY ? &r : NULL,
-				Z_TYPE(w) == IS_ARRAY ? &w : NULL,
-				Z_TYPE(e) == IS_ARRAY ? &e : NULL,
-				sec,
-				usec,
-				&ret
-			);
-			raidkon_stream_embed_select_depth(false);
+			if (!embed_select_guard) {
+				raidkon_stream_embed_select_depth(true);
+				embed_select_guard = 1;
+			}
+			/* Embed proc pipes: filter_ready only — avoid poll() on bridge fds (P10 SIGSEGV). */
+			ready_count = raidkon_stream_select_filter_ready(
+				Z_TYPE(r) == IS_ARRAY ? &r : NULL, 1, 0, 0);
+			ready_count += raidkon_stream_select_filter_ready(
+				Z_TYPE(w) == IS_ARRAY ? &w : NULL, 0, 1, 0);
+			ready_count += raidkon_stream_select_filter_ready(
+				Z_TYPE(e) == IS_ARRAY ? &e : NULL, 0, 0, 1);
+			ZVAL_LONG(&ret, ready_count);
+			embed_select_result = SUCCESS;
 
 			if (embed_select_result == SUCCESS) {
-			if (read && Z_TYPE_P(read) == IS_ARRAY) {
-				zval_ptr_dtor(read);
-				ZVAL_COPY(read, &r);
-			}
-			if (write && Z_TYPE_P(write) == IS_ARRAY) {
-				zval_ptr_dtor(write);
-				ZVAL_COPY(write, &w);
-			}
-			if (except && Z_TYPE_P(except) == IS_ARRAY) {
-				zval_ptr_dtor(except);
-				ZVAL_COPY(except, &e);
-			}
-			if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) > 0) {
-				RETVAL_LONG(Z_LVAL(ret));
-			} else if (has_deadline && raidkon_stream_now_seconds() >= deadline) {
-				RETVAL_LONG(0);
-			} else if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) == 0
-				&& raidkon_stream_has_watch_streams(read, write, except)) {
-				raidkon_stream_select_retry_delay();
-				zval_ptr_dtor(&err_before);
+				if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) > 0) {
+					if (embed_select_guard) {
+						raidkon_stream_embed_select_depth(false);
+						embed_select_guard = 0;
+					}
+					if (read && Z_TYPE_P(read) == IS_ARRAY) {
+						zval_ptr_dtor(read);
+						ZVAL_COPY(read, &r);
+					}
+					if (write && Z_TYPE_P(write) == IS_ARRAY) {
+						zval_ptr_dtor(write);
+						ZVAL_COPY(write, &w);
+					}
+					if (except && Z_TYPE_P(except) == IS_ARRAY) {
+						zval_ptr_dtor(except);
+						ZVAL_COPY(except, &e);
+					}
+					RETVAL_LONG(Z_LVAL(ret));
+					zval_ptr_dtor(&ret);
+					zval_ptr_dtor(&r);
+					zval_ptr_dtor(&w);
+					zval_ptr_dtor(&e);
+					zval_ptr_dtor(&err_before);
+					return;
+				}
+
+				if (has_deadline && raidkon_stream_now_seconds() >= deadline) {
+					if (read && Z_TYPE_P(read) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(read));
+					}
+					if (write && Z_TYPE_P(write) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(write));
+					}
+					if (except && Z_TYPE_P(except) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(except));
+					}
+					if (embed_select_guard) {
+						raidkon_stream_embed_select_depth(false);
+						embed_select_guard = 0;
+					}
+					RETVAL_LONG(0);
+					zval_ptr_dtor(&ret);
+					zval_ptr_dtor(&r);
+					zval_ptr_dtor(&w);
+					zval_ptr_dtor(&e);
+					zval_ptr_dtor(&err_before);
+					return;
+				}
+
+				if (has_deadline) {
+					double remaining = deadline - raidkon_stream_now_seconds();
+					if (embed_select_guard) {
+						raidkon_stream_embed_select_depth(false);
+						embed_select_guard = 0;
+					}
+					if (remaining > 0.0) {
+						zval usleep_args[1], usleep_ret;
+						zend_long sleep_us = (zend_long) round(remaining * 1000000.0);
+						if (sleep_us > 0) {
+							ZVAL_LONG(&usleep_args[0], sleep_us);
+							raidkon_stream_call_php("usleep", &usleep_ret, 1, usleep_args);
+							zval_ptr_dtor(&usleep_ret);
+						}
+					}
+					zval_ptr_dtor(&r);
+					zval_ptr_dtor(&w);
+					zval_ptr_dtor(&e);
+					if (read && Z_TYPE_P(read) == IS_ARRAY) {
+						ZVAL_COPY(&r, read);
+					} else {
+						ZVAL_NULL(&r);
+					}
+					if (write && Z_TYPE_P(write) == IS_ARRAY) {
+						ZVAL_COPY(&w, write);
+					} else {
+						ZVAL_NULL(&w);
+					}
+					if (except && Z_TYPE_P(except) == IS_ARRAY) {
+						ZVAL_COPY(&e, except);
+					} else {
+						ZVAL_NULL(&e);
+					}
+					ready_count = raidkon_stream_select_filter_ready(
+						Z_TYPE(r) == IS_ARRAY ? &r : NULL, 1, 0, 0);
+					ready_count += raidkon_stream_select_filter_ready(
+						Z_TYPE(w) == IS_ARRAY ? &w : NULL, 0, 1, 0);
+					ready_count += raidkon_stream_select_filter_ready(
+						Z_TYPE(e) == IS_ARRAY ? &e : NULL, 0, 0, 1);
+					ZVAL_LONG(&ret, ready_count);
+					if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) > 0) {
+						if (read && Z_TYPE_P(read) == IS_ARRAY) {
+							zval_ptr_dtor(read);
+							ZVAL_COPY(read, &r);
+						}
+						if (write && Z_TYPE_P(write) == IS_ARRAY) {
+							zval_ptr_dtor(write);
+							ZVAL_COPY(write, &w);
+						}
+						if (except && Z_TYPE_P(except) == IS_ARRAY) {
+							zval_ptr_dtor(except);
+							ZVAL_COPY(except, &e);
+						}
+						if (embed_select_guard) {
+							raidkon_stream_embed_select_depth(false);
+							embed_select_guard = 0;
+						}
+						RETVAL_LONG(Z_LVAL(ret));
+						zval_ptr_dtor(&ret);
+						zval_ptr_dtor(&r);
+						zval_ptr_dtor(&w);
+						zval_ptr_dtor(&e);
+						zval_ptr_dtor(&err_before);
+						return;
+					}
+					if (read && Z_TYPE_P(read) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(read));
+					}
+					if (write && Z_TYPE_P(write) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(write));
+					}
+					if (except && Z_TYPE_P(except) == IS_ARRAY) {
+						zend_hash_clean(Z_ARRVAL_P(except));
+					}
+					if (embed_select_guard) {
+						raidkon_stream_embed_select_depth(false);
+						embed_select_guard = 0;
+					}
+					RETVAL_LONG(0);
+					zval_ptr_dtor(&ret);
+					zval_ptr_dtor(&r);
+					zval_ptr_dtor(&w);
+					zval_ptr_dtor(&e);
+					zval_ptr_dtor(&err_before);
+					return;
+				}
+
+				if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) == 0
+					&& raidkon_stream_has_watch_streams(read, write, except)) {
+					raidkon_stream_select_retry_delay();
+					zval_ptr_dtor(&err_before);
+					zval_ptr_dtor(&ret);
+					zval_ptr_dtor(&r);
+					zval_ptr_dtor(&w);
+					zval_ptr_dtor(&e);
+					continue;
+				}
+
+				if (read && Z_TYPE_P(read) == IS_ARRAY) {
+					zval_ptr_dtor(read);
+					ZVAL_COPY(read, &r);
+				}
+				if (write && Z_TYPE_P(write) == IS_ARRAY) {
+					zval_ptr_dtor(write);
+					ZVAL_COPY(write, &w);
+				}
+				if (except && Z_TYPE_P(except) == IS_ARRAY) {
+					zval_ptr_dtor(except);
+					ZVAL_COPY(except, &e);
+				}
+				if (embed_select_guard) {
+					raidkon_stream_embed_select_depth(false);
+					embed_select_guard = 0;
+				}
+				RETVAL_LONG(Z_TYPE(ret) == IS_LONG ? Z_LVAL(ret) : 0);
 				zval_ptr_dtor(&ret);
 				zval_ptr_dtor(&r);
 				zval_ptr_dtor(&w);
 				zval_ptr_dtor(&e);
-				continue;
-			} else {
-				RETVAL_LONG(Z_TYPE(ret) == IS_LONG ? Z_LVAL(ret) : 0);
-			}
-			zval_ptr_dtor(&ret);
-			zval_ptr_dtor(&r);
-			zval_ptr_dtor(&w);
-			zval_ptr_dtor(&e);
-			zval_ptr_dtor(&err_before);
-			return;
+				zval_ptr_dtor(&err_before);
+				return;
 			}
 		}
 
-		raidkon_stream_embed_select_depth(true);
-		if (raidkon_unified_stream_native_call("stream_select", native_args, 5, &ret) == SUCCESS
-			&& Z_TYPE(ret) != IS_FALSE) {
-			raidkon_stream_embed_select_depth(false);
-			if (read && Z_TYPE_P(read) == IS_ARRAY) {
-				zval_ptr_dtor(read);
-				ZVAL_COPY(read, &r);
+		if (!raidkon_stream_use_embed_select_path(read, write, except)) {
+			if (!embed_select_guard) {
+				raidkon_stream_embed_select_depth(true);
 			}
-			if (write && Z_TYPE_P(write) == IS_ARRAY) {
-				zval_ptr_dtor(write);
-				ZVAL_COPY(write, &w);
+			if (raidkon_unified_stream_native_call("stream_select", native_args, 5, &ret) == SUCCESS
+				&& Z_TYPE(ret) != IS_FALSE) {
+				if (!embed_select_guard) {
+					raidkon_stream_embed_select_depth(false);
+				}
+				if (read && Z_TYPE_P(read) == IS_ARRAY) {
+					zval_ptr_dtor(read);
+					ZVAL_COPY(read, &r);
+				}
+				if (write && Z_TYPE_P(write) == IS_ARRAY) {
+					zval_ptr_dtor(write);
+					ZVAL_COPY(write, &w);
+				}
+				if (except && Z_TYPE_P(except) == IS_ARRAY) {
+					zval_ptr_dtor(except);
+					ZVAL_COPY(except, &e);
+				}
+				if (Z_TYPE(ret) == IS_LONG) {
+					RETVAL_LONG(Z_LVAL(ret));
+				} else {
+					RETVAL_LONG(0);
+				}
+				zval_ptr_dtor(&ret);
+				zval_ptr_dtor(&r);
+				zval_ptr_dtor(&w);
+				zval_ptr_dtor(&e);
+				zval_ptr_dtor(&err_before);
+				return;
 			}
-			if (except && Z_TYPE_P(except) == IS_ARRAY) {
-				zval_ptr_dtor(except);
-				ZVAL_COPY(except, &e);
-			}
-			if (Z_TYPE(ret) == IS_LONG) {
-				RETVAL_LONG(Z_LVAL(ret));
-			} else {
-				RETVAL_LONG(0);
-			}
-			zval_ptr_dtor(&ret);
-			zval_ptr_dtor(&r);
-			zval_ptr_dtor(&w);
-			zval_ptr_dtor(&e);
-			zval_ptr_dtor(&err_before);
-			return;
-		}
 
-		raidkon_stream_embed_select_depth(false);
+			if (!embed_select_guard) {
+				raidkon_stream_embed_select_depth(false);
+			}
+		}
 
 		if (raidkon_stream_select_value_error_empty_arrays()) {
 			zend_clear_exception();
@@ -2713,6 +3052,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				if (except && Z_TYPE_P(except) == IS_ARRAY) {
 					zend_hash_clean(Z_ARRVAL_P(except));
 				}
+				if (embed_select_guard) {
+					raidkon_stream_embed_select_depth(false);
+					embed_select_guard = 0;
+				}
 				RETURN_LONG(0);
 			}
 			raidkon_stream_select_retry_delay();
@@ -2731,6 +3074,20 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 		zval_ptr_dtor(&r);
 		zval_ptr_dtor(&w);
 		zval_ptr_dtor(&e);
+		if (raidkon_stream_use_embed_select_path(read, write, except)
+			&& raidkon_stream_has_watch_streams(read, write, except)) {
+			/* Unified/embed proc pipes: never false while watches remain (empty write array). */
+			if (embed_select_guard) {
+				raidkon_stream_embed_select_depth(false);
+				embed_select_guard = 0;
+			}
+			RETVAL_LONG(0);
+			return;
+		}
+		if (embed_select_guard) {
+			raidkon_stream_embed_select_depth(false);
+			embed_select_guard = 0;
+		}
 		RETURN_FALSE;
 	}
 }

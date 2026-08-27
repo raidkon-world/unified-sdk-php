@@ -23,6 +23,11 @@ void raidkon_unified_stream_minit(int module_number, int module_type)
 	raidkon_unified_stream_override_minit();
 }
 
+void raidkon_unified_stream_rinit(void)
+{
+	raidkon_unified_stream_override_rinit();
+}
+
 void raidkon_unified_stream_mshutdown(int module_number, int module_type)
 {
 	(void) module_number;

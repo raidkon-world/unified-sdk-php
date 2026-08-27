@@ -6,6 +6,9 @@
 /* Инициализация stream-подсистемы: PHP-биндинги polyfill stream. */
 void raidkon_unified_stream_minit(int module_number, int module_type);
 
+/* Re-apply internal stream_select override (embed worker / late handlers). */
+void raidkon_unified_stream_rinit(void);
+
 /* Деинициализация stream-подсистемы (зарезервировано под будущие ресурсы). */
 void raidkon_unified_stream_mshutdown(int module_number, int module_type);
 
