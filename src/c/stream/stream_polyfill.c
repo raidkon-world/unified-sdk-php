@@ -57,6 +57,13 @@ static void raidkon_stream_embed_select_depth(bool enter)
 	zval_ptr_dtor(&ret);
 }
 
+static bool raidkon_stream_is_embed_host(void)
+{
+	const char *embed = getenv("EMBED_UFSR_PATH");
+
+	return embed && embed[0] != '\0';
+}
+
 static zend_result raidkon_stream_call_user(const char *fqfn, zval *ret, uint32_t argc, zval *args)
 {
 	zval func;
@@ -2103,13 +2110,6 @@ static void raidkon_stream_select_retry_delay(void)
 	ZVAL_LONG(&usleep_args[0], 1000);
 	raidkon_stream_call_php("usleep", &usleep_ret, 1, usleep_args);
 	zval_ptr_dtor(&usleep_ret);
-}
-
-static bool raidkon_stream_is_embed_host(void)
-{
-	const char *embed = getenv("EMBED_UFSR_PATH");
-
-	return embed && embed[0] != '\0';
 }
 
 static php_stream *raidkon_stream_from_zval(zval *zv)
