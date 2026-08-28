@@ -5,6 +5,25 @@
 #include "exec_helpers.h"
 #include "../raidkon_php_compat.h"
 
+#include <dlfcn.h>
+
+typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
+
+void raidkon_exec_drain_deferred_php_shutdowns(void)
+{
+	static rcg_drain_deferred_php_shutdowns_fn drain = NULL;
+	static int resolved = 0;
+
+	if (!resolved) {
+		drain = (rcg_drain_deferred_php_shutdowns_fn) dlsym(RTLD_DEFAULT, "rcg_drain_deferred_php_shutdowns");
+		resolved = 1;
+	}
+
+	if (drain != NULL) {
+		drain();
+	}
+}
+
 zend_class_entry *raidkon_exec_lookup_class(const char *fqcn)
 {
 	zend_string *lcname = zend_string_tolower(zend_string_init(fqcn, strlen(fqcn), 0));

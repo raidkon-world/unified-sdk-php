@@ -36,4 +36,6 @@ void raidkon_exec_copy_property(zend_object *obj, const char *name, zval *value)
 
 zval *raidkon_exec_read_property(zend_object *obj, const char *name);
 
+void raidkon_exec_drain_deferred_php_shutdowns(void);
+
 #endif

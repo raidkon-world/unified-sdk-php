@@ -16,6 +16,7 @@
 #include "exec_internal.h"
 #include "exec_interfaces.h"
 #include "exec_polyfill_aux.h"
+#include "exec_polyfill_func.h"
 
 #include <sys/stat.h>
 #include <sys/time.h>

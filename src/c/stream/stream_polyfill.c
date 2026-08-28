@@ -44,6 +44,8 @@ static zend_class_entry *raidkon_stream_lookup_class(const char *name)
 
 static int raidkon_stream_select_depth_local = 0;
 
+static void raidkon_stream_embed_reset_deferred_proc_cache(void);
+
 static bool raidkon_stream_select_depth_active(void)
 {
 	return raidkon_stream_select_depth_local > 0;
@@ -53,11 +55,7 @@ static void raidkon_stream_embed_select_depth(bool enter)
 {
 	if (enter) {
 		if (raidkon_stream_select_depth_local == 0) {
-#if defined(__GNUC__)
-			if (rcg_embed_stream_select_enter) {
-				rcg_embed_stream_select_enter();
-			}
-#endif
+			raidkon_stream_embed_reset_deferred_proc_cache();
 			static zend_class_entry *embed_executer_ce = NULL;
 			zend_function *fn;
 			zval ret;
@@ -85,11 +83,7 @@ static void raidkon_stream_embed_select_depth(bool enter)
 		raidkon_stream_select_depth_local--;
 	}
 	if (raidkon_stream_select_depth_local == 0) {
-#if defined(__GNUC__)
-		if (rcg_embed_stream_select_leave) {
-			rcg_embed_stream_select_leave();
-		}
-#endif
+		raidkon_stream_embed_reset_deferred_proc_cache();
 		static zend_class_entry *embed_executer_ce = NULL;
 		zend_function *fn;
 		zval ret;
@@ -142,13 +136,26 @@ static bool raidkon_stream_use_embed_select_path(zval *read, zval *write, zval *
 		);
 }
 
+static int raidkon_stream_embed_deferred_proc_cache = -1;
+
+static void raidkon_stream_embed_reset_deferred_proc_cache(void)
+{
+	raidkon_stream_embed_deferred_proc_cache = -1;
+}
+
 static bool raidkon_stream_embed_has_deferred_proc(void)
 {
 	static zend_class_entry *embed_executer_ce = NULL;
 	zend_function *fn;
 	zval ret;
 
+	if (raidkon_stream_embed_deferred_proc_cache >= 0) {
+		return raidkon_stream_embed_deferred_proc_cache != 0;
+	}
+
 	if (!raidkon_stream_is_embed_host()) {
+		raidkon_stream_embed_deferred_proc_cache = 0;
+
 		return false;
 	}
 
@@ -156,6 +163,8 @@ static bool raidkon_stream_embed_has_deferred_proc(void)
 		embed_executer_ce = raidkon_stream_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
 	}
 	if (!embed_executer_ce) {
+		raidkon_stream_embed_deferred_proc_cache = 0;
+
 		return false;
 	}
 
@@ -165,15 +174,20 @@ static bool raidkon_stream_embed_has_deferred_proc(void)
 		sizeof("hasAnyDeferredCommandStarts") - 1
 	);
 	if (!fn) {
+		raidkon_stream_embed_deferred_proc_cache = 0;
+
 		return false;
 	}
 
 	zend_call_known_function(fn, NULL, embed_executer_ce, &ret, 0, NULL, NULL);
 	if (Z_TYPE(ret) == IS_TRUE) {
 		zval_ptr_dtor(&ret);
+		raidkon_stream_embed_deferred_proc_cache = 1;
+
 		return true;
 	}
 	zval_ptr_dtor(&ret);
+	raidkon_stream_embed_deferred_proc_cache = 0;
 
 	return false;
 }
@@ -2313,6 +2327,16 @@ static bool raidkon_stream_embed_handler_select_ready(
 		return false;
 	}
 
+	/* Avoid PHP handler re-entry during embed stream_select (CGO / nested worker). */
+	if (raidkon_stream_select_depth_active()) {
+		return watch_write;
+	}
+
+	/* Before first stream_select: defer nested worker start until pipe I/O. */
+	if (raidkon_stream_embed_has_deferred_proc()) {
+		return watch_write;
+	}
+
 	ZVAL_COPY(&args[0], stream_zv);
 	if (raidkon_stream_call_php("stream_get_meta_data", &meta, 1, args) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
@@ -2382,10 +2406,21 @@ static int raidkon_stream_select_filter_ready(
 		bool is_ready = false;
 
 		if (stream && raidkon_unified_stream_is_io_selectable(stream)) {
-			if (!raidkon_stream_select_depth_active()) {
-				raidkon_unified_stream_sync_poll_pipe(stream, watch_write);
+			if (raidkon_stream_select_depth_active() && raidkon_stream_is_embed_host()) {
+				/* CGO-free: no sync_poll / flush during embed stream_select. */
+				if (watch_write) {
+					is_ready = 1;
+				} else if (watch_read) {
+					is_ready = raidkon_unified_stream_check_select_ready(stream, 1, 0, 0);
+				} else {
+					is_ready = 0;
+				}
+			} else {
+				if (!raidkon_stream_select_depth_active()) {
+					raidkon_unified_stream_sync_poll_pipe(stream, watch_write);
+				}
+				is_ready = raidkon_unified_stream_check_select_ready(stream, watch_read, watch_write, watch_except);
 			}
-			is_ready = raidkon_unified_stream_check_select_ready(stream, watch_read, watch_write, watch_except);
 			checked = true;
 		} else if (raidkon_stream_is_embed_host()) {
 			is_ready = raidkon_stream_embed_handler_select_ready(zv, watch_read, watch_write, watch_except);
@@ -2857,10 +2892,6 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 
 				if (has_deadline) {
 					double remaining = deadline - raidkon_stream_now_seconds();
-					if (embed_select_guard) {
-						raidkon_stream_embed_select_depth(false);
-						embed_select_guard = 0;
-					}
 					if (remaining > 0.0) {
 						zval usleep_args[1], usleep_ret;
 						zend_long sleep_us = (zend_long) round(remaining * 1000000.0);

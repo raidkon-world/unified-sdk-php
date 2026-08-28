@@ -628,7 +628,7 @@ static bool raidkon_exec_is_embed_host(void)
 	return embed && embed[0] != '\0';
 }
 
-static void raidkon_exec_deliver_deferred_embed_command_starts(void)
+void raidkon_exec_deliver_deferred_embed_command_starts(void)
 {
 	static zend_class_entry *embed_executer_ce = NULL;
 	zval ret;
@@ -649,7 +649,7 @@ static void raidkon_exec_deliver_deferred_embed_command_starts(void)
 		return;
 	}
 
-	if (raidkon_exec_call_static(embed_executer_ce, "deliverDeferredCommandStarts", NULL, 0, &ret) != SUCCESS) {
+	if (raidkon_exec_call_static(embed_executer_ce, "deliverDeferredOnPipeIo", NULL, 0, &ret) != SUCCESS) {
 		if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 			fprintf(stderr, "[embed] deliverDeferred: call failed ex=%d\n", EG(exception) ? 1 : 0);
 			fflush(stderr);
@@ -2015,7 +2015,7 @@ static zend_object *raidkon_exec_option_from_descriptor_spec(zval *command, zval
 		fprintf(stderr, "[embed] option_from_descriptor_spec mode=%p\n", (void *) mode);
 	}
 
-	ZVAL_OBJ(&args[0], mode);
+	ZVAL_OBJ_COPY(&args[0], mode);
 	ZVAL_FALSE(&args[1]);
 	ZVAL_FALSE(&args[2]);
 	ZVAL_BOOL(&args[3], raidkon_exec_descriptor_has_index(descriptor_spec, 1));
@@ -2428,6 +2428,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		return;
 	}
 
+	raidkon_exec_drain_deferred_php_shutdowns();
 	raidkon_unified_process_resource_flush_deferred_handler_releases();
 
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
@@ -2873,7 +2874,7 @@ proc_open_execute_registry:
 		}
 	}
 
-	ZVAL_OBJ(&create_args[0], process);
+	ZVAL_OBJ_COPY(&create_args[0], process);
 	raidkon_exec_call_user("raidkon\\unified\\polyfill\\exec\\createResource", create_args, 1, &resource_ret);
 	ZVAL_UNDEF(&create_args[0]);
 
@@ -3240,6 +3241,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
 		raidkon_unified_process_resource_destroy(process);
 	}
+
+	raidkon_exec_drain_deferred_php_shutdowns();
 
 	RETURN_LONG(exit_code);
 }
