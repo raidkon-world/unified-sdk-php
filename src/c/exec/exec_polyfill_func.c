@@ -3153,7 +3153,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		raidkon_unified_process_resource_destroy(process);
 	}
 
-	raidkon_exec_drain_deferred_php_shutdowns();
+	if (!raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_exec_drain_deferred_php_shutdowns();
+		raidkon_unified_flush_deferred_process_resources();
+	}
 
 	RETURN_LONG(exit_code);
 }

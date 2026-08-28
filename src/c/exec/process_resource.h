@@ -26,6 +26,8 @@ void raidkon_unified_process_resource_defer_handler_release(zend_object *handler
 
 void raidkon_unified_process_resource_flush_deferred_handler_releases(void);
 
+void raidkon_unified_process_resource_flush_deferred_destroys(void);
+
 void raidkon_unified_process_resource_destroy(zval *value);
 
 void raidkon_unified_process_resource_release_handler(zend_object *handler);

@@ -10,6 +10,7 @@
 #include "php.h"
 #include "Zend/zend_interfaces.h"
 #include "process_resource.h"
+#include "exec_helpers.h"
 #include "../bootstrap.h"
 
 #include <string.h>
@@ -25,6 +26,7 @@ typedef struct {
 static int le_raidkon_unified_process;
 
 static HashTable raidkon_deferred_process_handlers;
+static HashTable raidkon_deferred_process_resource_destroys;
 
 static zend_class_entry *raidkon_unified_process_lookup_interface_ce(const char *name)
 {
@@ -330,11 +332,42 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 
 void raidkon_unified_process_resource_destroy(zval *value)
 {
+	zend_resource *res;
+
 	if (!raidkon_unified_process_resource_is(value)) {
 		return;
 	}
 
-	zend_list_close(Z_RES_P(value));
+	res = Z_RES_P(value);
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		GC_ADDREF(res);
+		zend_hash_next_index_insert_ptr(&raidkon_deferred_process_resource_destroys, res);
+		return;
+	}
+
+	zend_list_close(res);
+}
+
+void raidkon_unified_process_resource_flush_deferred_destroys(void)
+{
+	zend_ulong key;
+	zend_resource *res;
+
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		return;
+	}
+
+	if (zend_hash_num_elements(&raidkon_deferred_process_resource_destroys) == 0) {
+		return;
+	}
+
+	ZEND_HASH_FOREACH_NUM_KEY_PTR(&raidkon_deferred_process_resource_destroys, key, res) {
+		if (res) {
+			zend_list_close(res);
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	zend_hash_clean(&raidkon_deferred_process_resource_destroys);
 }
 
 void raidkon_unified_process_resource_release_handler(zend_object *handler)
@@ -355,10 +388,13 @@ void raidkon_unified_process_resource_minit(void)
 		MODULE_PERSISTENT
 	);
 	zend_hash_init(&raidkon_deferred_process_handlers, 4, NULL, NULL, 0);
+	zend_hash_init(&raidkon_deferred_process_resource_destroys, 4, NULL, NULL, 0);
 }
 
 void raidkon_unified_process_resource_mshutdown(void)
 {
+	raidkon_unified_process_resource_flush_deferred_destroys();
+	zend_hash_destroy(&raidkon_deferred_process_resource_destroys);
 	zend_hash_destroy(&raidkon_deferred_process_handlers);
 }
 

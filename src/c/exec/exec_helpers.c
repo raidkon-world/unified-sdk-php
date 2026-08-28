@@ -3,11 +3,30 @@
 #endif
 
 #include "exec_helpers.h"
+#include "process_resource.h"
 #include "../raidkon_php_compat.h"
 
 #include <dlfcn.h>
 
 typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
+
+typedef int (*raidkon_php_bridge_eval_is_active_fn)(void);
+
+bool raidkon_exec_php_bridge_eval_is_active(void)
+{
+	static raidkon_php_bridge_eval_is_active_fn fn = NULL;
+	static int resolved = 0;
+
+	if (!resolved) {
+		fn = (raidkon_php_bridge_eval_is_active_fn) dlsym(RTLD_DEFAULT, "rcg_php_bridge_eval_is_active");
+		if (!fn) {
+			fn = (raidkon_php_bridge_eval_is_active_fn) dlsym(RTLD_DEFAULT, "php_bridge_eval_is_active");
+		}
+		resolved = 1;
+	}
+
+	return fn != NULL && fn();
+}
 
 void raidkon_exec_drain_deferred_php_shutdowns(void)
 {
@@ -21,6 +40,15 @@ void raidkon_exec_drain_deferred_php_shutdowns(void)
 
 	if (drain != NULL) {
 		drain();
+	}
+}
+
+void raidkon_unified_flush_deferred_process_resources(void)
+{
+	raidkon_unified_process_resource_flush_deferred_handler_releases();
+
+	if (!raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_unified_process_resource_flush_deferred_destroys();
 	}
 }
 
