@@ -321,6 +321,7 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 			if (Z_TYPE(retval) != IS_UNDEF) {
 				zval_ptr_dtor(&retval);
 			}
+			OBJ_RELEASE(handler);
 		}
 	} ZEND_HASH_FOREACH_END();
 
