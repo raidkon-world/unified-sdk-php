@@ -304,7 +304,23 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 
 	ZEND_HASH_FOREACH_NUM_KEY_PTR(&raidkon_deferred_process_handlers, key, handler) {
 		if (handler) {
-			OBJ_RELEASE(handler);
+			zval retval;
+
+			ZVAL_UNDEF(&retval);
+			zend_call_method(
+				handler,
+				handler->ce,
+				NULL,
+				"releaseHandlerResources",
+				sizeof("releaseHandlerResources") - 1,
+				&retval,
+				0,
+				NULL,
+				NULL
+			);
+			if (Z_TYPE(retval) != IS_UNDEF) {
+				zval_ptr_dtor(&retval);
+			}
 		}
 	} ZEND_HASH_FOREACH_END();
 
@@ -342,7 +358,6 @@ void raidkon_unified_process_resource_minit(void)
 
 void raidkon_unified_process_resource_mshutdown(void)
 {
-	raidkon_unified_process_resource_flush_deferred_handler_releases();
 	zend_hash_destroy(&raidkon_deferred_process_handlers);
 }
 
