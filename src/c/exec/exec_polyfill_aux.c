@@ -999,6 +999,7 @@ PHP_METHOD(PopenRegistry, close)
 		NULL
 	);
 	OBJ_RELEASE(process);
+	raidkon_exec_drain_deferred_php_shutdowns();
 	RETURN_LONG(Z_TYPE(ret) == IS_LONG ? Z_LVAL(ret) : -1);
 }
 
@@ -1237,8 +1238,33 @@ void raidkon_unified_exec_polyfill_aux_mshutdown(void)
 	zend_hash_destroy(&raidkon_exec_orphan_registry);
 }
 
+static void raidkon_exec_popen_registry_close_all(void)
+{
+	zend_ulong num_key;
+	zend_object *process;
+	zval close_ret;
+
+	ZEND_HASH_FOREACH_NUM_KEY_PTR(&raidkon_exec_popen_registry, num_key, process) {
+		if (!process) {
+			continue;
+		}
+		zend_call_known_function(
+			zend_hash_str_find_ptr(&process->ce->function_table, "close", sizeof("close") - 1),
+			process,
+			process->ce,
+			&close_ret,
+			0,
+			NULL,
+			NULL
+		);
+		zval_ptr_dtor(&close_ret);
+	} ZEND_HASH_FOREACH_END();
+	raidkon_exec_drain_deferred_php_shutdowns();
+}
+
 void raidkon_unified_exec_polyfill_aux_rshutdown(void)
 {
+	raidkon_exec_popen_registry_close_all();
 	zend_hash_clean(&raidkon_exec_popen_registry);
 	zend_hash_clean(&raidkon_exec_orphan_registry);
 }

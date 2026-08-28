@@ -2916,8 +2916,6 @@ ZEND_END_ARG_INFO()
 PHP_FUNCTION(raidkon_unified_polyfill_exec_popen)
 {
 	zval *command, *mode;
-	zend_object *spec, *option, *response, *process;
-	zval run_args[2], response_ret, process_ret, pipes_ret, stream_ret, resource_ret, reg_args[2];
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
 		Z_PARAM_ZVAL(command)
@@ -2935,97 +2933,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_popen)
 		return;
 	}
 
-	spec = raidkon_exec_spec_from_string(Z_TYPE_P(command) == IS_STRING ? Z_STR_P(command) : NULL);
-	if (!spec || Z_TYPE_P(mode) != IS_STRING) {
-		raidkon_exec_popen_native_fallback(command, mode, return_value);
-		return;
-	}
-
-	{
-		zval args[13], opt_zv;
-		zend_object *shell_mode = raidkon_exec_enum_case_long(raidkon_unified_exec_mode_ce, 1);
-		ZVAL_OBJ(&args[0], shell_mode);
-		ZVAL_FALSE(&args[1]);
-		ZVAL_FALSE(&args[2]);
-		ZVAL_BOOL(&args[3], zend_string_equals_literal(Z_STR_P(mode), "r"));
-		ZVAL_FALSE(&args[4]);
-		ZVAL_TRUE(&args[5]);
-		ZVAL_BOOL(&args[6], zend_string_equals_literal(Z_STR_P(mode), "w"));
-		ZVAL_FALSE(&args[7]);
-		ZVAL_FALSE(&args[8]);
-		ZVAL_NULL(&args[9]);
-		ZVAL_NULL(&args[10]);
-		ZVAL_NULL(&args[11]);
-		ZVAL_NULL(&args[12]);
-		object_init_ex(&opt_zv, raidkon_unified_exec_option_ce);
-		if (raidkon_unified_exec_option_ce->constructor) {
-			zend_call_known_function(raidkon_unified_exec_option_ce->constructor, Z_OBJ(opt_zv), raidkon_unified_exec_option_ce, NULL, 13, args, NULL);
-		}
-		option = Z_OBJ(opt_zv);
-	}
-
-	ZVAL_OBJ_COPY(&run_args[0], spec);
-	ZVAL_OBJ_COPY(&run_args[1], option);
-	if (raidkon_exec_call_static(raidkon_unified_exec_execute_ce, "run", run_args, 2, &response_ret) != SUCCESS
-		|| Z_TYPE(response_ret) != IS_OBJECT
-	) {
-		raidkon_exec_popen_native_fallback(command, mode, return_value);
-		return;
-	}
-
-	response = Z_OBJ(response_ret);
-	{
-		zval has_ctrl;
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&response->ce->function_table, "hasProcessControl", sizeof("hasProcessControl") - 1),
-			response, response->ce, &has_ctrl, 0, NULL, NULL
-		);
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&response->ce->function_table, "getProcess", sizeof("getProcess") - 1),
-			response, response->ce, &process_ret, 0, NULL, NULL
-		);
-		if (Z_TYPE(has_ctrl) != IS_TRUE || Z_TYPE(process_ret) != IS_OBJECT) {
-			zval_ptr_dtor(&has_ctrl);
-			zval_ptr_dtor(&process_ret);
-			zval_ptr_dtor(&response_ret);
-			raidkon_exec_popen_native_fallback(command, mode, return_value);
-			return;
-		}
-		zval_ptr_dtor(&has_ctrl);
-	}
-
-	process = Z_OBJ(process_ret);
-	zend_call_known_function(
-		zend_hash_str_find_ptr(&process->ce->function_table, "getPipes", sizeof("getPipes") - 1),
-		process, process->ce, &pipes_ret, 0, NULL, NULL
-	);
-	if (Z_TYPE(pipes_ret) == IS_OBJECT) {
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&Z_OBJCE(pipes_ret)->function_table, "getPrimaryStream", sizeof("getPrimaryStream") - 1),
-			Z_OBJ(pipes_ret), Z_OBJCE(pipes_ret), &stream_ret, 0, NULL, NULL
-		);
-	} else {
-		ZVAL_NULL(&stream_ret);
-	}
-	zval_ptr_dtor(&pipes_ret);
-
-	raidkon_exec_stream_to_resource(&stream_ret, &resource_ret);
-	zval_ptr_dtor(&stream_ret);
-	if (Z_TYPE(resource_ret) != IS_RESOURCE) {
-		zval_ptr_dtor(&process_ret);
-		zval_ptr_dtor(&response_ret);
-		raidkon_exec_popen_native_fallback(command, mode, return_value);
-		return;
-	}
-
-	ZVAL_COPY(&reg_args[0], &resource_ret);
-	ZVAL_OBJ(&reg_args[1], process);
-	raidkon_exec_call_static(raidkon_unified_exec_popen_registry_ce, "register", reg_args, 2, NULL);
-	zval_ptr_dtor(&reg_args[0]);
-	zval_ptr_dtor(&process_ret);
-	zval_ptr_dtor(&response_ret);
-	RETVAL_COPY_VALUE(&resource_ret);
-	ZVAL_UNDEF(&resource_ret);
+	raidkon_exec_drain_deferred_php_shutdowns();
+	raidkon_unified_process_resource_flush_deferred_handler_releases();
+	/* Embed: shell popen via Execute/NativeProxy spawns nested phpbin and corrupts heap. */
+	raidkon_exec_popen_native_fallback(command, mode, return_value);
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_polyfill_exec_pclose, 0, 1, IS_LONG, 0)
