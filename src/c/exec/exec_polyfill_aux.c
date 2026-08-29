@@ -1012,6 +1012,11 @@ static const zend_function_entry raidkon_exec_popen_registry_methods[] = {
 
 /* --- ProcPipeOrphanRegistry --- */
 
+bool raidkon_exec_orphan_registry_is_empty(void)
+{
+	return zend_hash_num_elements(&raidkon_exec_orphan_registry) == 0;
+}
+
 void raidkon_unified_exec_orphan_hooks_only(zend_object *process)
 {
 	zend_function *orphan_hook_fn;

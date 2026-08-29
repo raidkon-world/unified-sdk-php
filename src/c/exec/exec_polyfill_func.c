@@ -3029,6 +3029,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	zend_object *unified;
 	zval close_ret, should_release, pipe_streams, *stream_zv, retain_args[2];
 	zend_long exit_code = -1;
+	bool has_open_pipes_before_close = false;
 
 	ZVAL_UNDEF(&close_ret);
 	ZVAL_UNDEF(&should_release);
@@ -3087,7 +3088,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	}
 
 	{
-		bool has_open_pipes_before_close = raidkon_exec_pipe_streams_has_open(&pipe_streams);
+		has_open_pipes_before_close = raidkon_exec_pipe_streams_has_open(&pipe_streams);
 		zend_function *close_fn = raidkon_exec_lookup_method(unified->ce, "close");
 
 		if (!close_fn) {
@@ -3154,6 +3155,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	if (!raidkon_exec_php_bridge_eval_is_active()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
+	} else if (!has_open_pipes_before_close && raidkon_exec_orphan_registry_is_empty()) {
+		raidkon_exec_drain_embed_epoch_during_eval();
 	}
 	raidkon_exec_reset_embed_epoch_state();
 

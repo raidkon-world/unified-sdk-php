@@ -44,4 +44,8 @@ bool raidkon_exec_php_bridge_eval_is_active(void);
 
 void raidkon_exec_reset_embed_epoch_state(void);
 
+void raidkon_exec_drain_embed_epoch_during_eval(void);
+
+bool raidkon_exec_orphan_registry_is_empty(void);
+
 #endif

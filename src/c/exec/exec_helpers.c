@@ -53,6 +53,18 @@ void raidkon_unified_flush_deferred_process_resources(void)
 	}
 }
 
+void raidkon_exec_drain_embed_epoch_during_eval(void)
+{
+	if (!raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_exec_drain_deferred_php_shutdowns();
+		raidkon_unified_flush_deferred_process_resources();
+		return;
+	}
+
+	raidkon_exec_drain_deferred_php_shutdowns();
+	raidkon_unified_process_resource_flush_deferred_handler_releases();
+}
+
 void raidkon_exec_reset_embed_epoch_state(void)
 {
 	static zend_class_entry *embed_executer_ce = NULL;
