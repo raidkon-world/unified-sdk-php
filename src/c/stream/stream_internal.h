@@ -24,4 +24,7 @@ zend_result raidkon_unified_stream_native_call(
 	zval *return_value
 );
 
+/* Reset embed stream_select depth/cache between proc_open epochs (PHPUnit). */
+void raidkon_unified_stream_select_embed_force_reset(void);
+
 #endif

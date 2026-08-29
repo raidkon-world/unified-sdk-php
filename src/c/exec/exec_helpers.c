@@ -5,6 +5,7 @@
 #include "exec_helpers.h"
 #include "process_resource.h"
 #include "../raidkon_php_compat.h"
+#include "../stream/stream_internal.h"
 
 #include <dlfcn.h>
 
@@ -49,6 +50,26 @@ void raidkon_unified_flush_deferred_process_resources(void)
 
 	if (!raidkon_exec_php_bridge_eval_is_active()) {
 		raidkon_unified_process_resource_flush_deferred_destroys();
+	}
+}
+
+void raidkon_exec_reset_embed_epoch_state(void)
+{
+	static zend_class_entry *embed_executer_ce = NULL;
+	zval ret;
+
+	raidkon_unified_stream_select_embed_force_reset();
+
+	if (!embed_executer_ce) {
+		embed_executer_ce = raidkon_exec_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+	}
+
+	if (!embed_executer_ce) {
+		return;
+	}
+
+	if (raidkon_exec_call_static(embed_executer_ce, "resetStreamSelectState", NULL, 0, &ret) == SUCCESS) {
+		zval_ptr_dtor(&ret);
 	}
 }
 

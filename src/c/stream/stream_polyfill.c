@@ -22,6 +22,7 @@
 #if defined(__GNUC__)
 extern void rcg_embed_stream_select_enter(void) __attribute__((weak));
 extern void rcg_embed_stream_select_leave(void) __attribute__((weak));
+extern void rcg_embed_stream_select_force_reset(void) __attribute__((weak));
 #endif
 
 static bool raidkon_stream_watch_has_unified_io(zval *read, zval *write, zval *except);
@@ -141,6 +142,17 @@ static int raidkon_stream_embed_deferred_proc_cache = -1;
 static void raidkon_stream_embed_reset_deferred_proc_cache(void)
 {
 	raidkon_stream_embed_deferred_proc_cache = -1;
+}
+
+void raidkon_unified_stream_select_embed_force_reset(void)
+{
+	raidkon_stream_select_depth_local = 0;
+	raidkon_stream_embed_reset_deferred_proc_cache();
+#if defined(__GNUC__)
+	if (rcg_embed_stream_select_force_reset) {
+		rcg_embed_stream_select_force_reset();
+	}
+#endif
 }
 
 static bool raidkon_stream_embed_has_deferred_proc(void)

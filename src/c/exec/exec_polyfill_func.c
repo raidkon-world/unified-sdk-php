@@ -2429,7 +2429,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	}
 
 	raidkon_exec_drain_deferred_php_shutdowns();
-	raidkon_unified_process_resource_flush_deferred_handler_releases();
+	raidkon_unified_flush_deferred_process_resources();
+	raidkon_exec_reset_embed_epoch_state();
 
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 		fprintf(stderr, "[embed] polyfill_proc_open enter\n");
@@ -3157,6 +3158,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
 	}
+	raidkon_exec_reset_embed_epoch_state();
 
 	RETURN_LONG(exit_code);
 }

@@ -42,4 +42,6 @@ void raidkon_unified_flush_deferred_process_resources(void);
 
 bool raidkon_exec_php_bridge_eval_is_active(void);
 
+void raidkon_exec_reset_embed_epoch_state(void);
+
 #endif
