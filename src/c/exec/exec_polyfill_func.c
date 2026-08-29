@@ -2963,6 +2963,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_pclose)
 		zval_ptr_dtor(&ret);
 		raidkon_exec_call_static(raidkon_unified_exec_popen_registry_ce, "close", args, 1, return_value);
 		zval_ptr_dtor(&args[0]);
+		if (raidkon_exec_is_embed_host()) {
+			raidkon_exec_reset_embed_epoch_state();
+		}
 		return;
 	}
 	zval_ptr_dtor(&ret);
@@ -2970,6 +2973,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_pclose)
 	{
 		extern zend_class_entry *raidkon_unified_exec_native_class_ce;
 		zval call_args[2], arr, native_ret;
+		zend_long exit_code = -1;
+
 		array_init(&arr);
 		add_index_zval(&arr, 0, handle);
 		ZVAL_STRING(&call_args[0], "pclose");
@@ -2977,7 +2982,14 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_pclose)
 		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
 		zval_ptr_dtor(&call_args[0]);
 		zval_ptr_dtor(&call_args[1]);
-		RETURN_LONG(Z_TYPE(native_ret) == IS_LONG ? Z_LVAL(native_ret) : -1);
+		if (Z_TYPE(native_ret) == IS_LONG) {
+			exit_code = Z_LVAL(native_ret);
+		}
+		zval_ptr_dtor(&native_ret);
+		if (raidkon_exec_is_embed_host()) {
+			raidkon_exec_reset_embed_epoch_state();
+		}
+		RETURN_LONG(exit_code);
 	}
 }
 
