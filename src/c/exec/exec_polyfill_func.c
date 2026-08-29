@@ -3087,6 +3087,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	}
 
 	{
+		bool has_open_pipes_before_close = raidkon_exec_pipe_streams_has_open(&pipe_streams);
 		zend_function *close_fn = raidkon_exec_lookup_method(unified->ce, "close");
 
 		if (!close_fn) {
@@ -3095,37 +3096,33 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 			RETURN_THROWS();
 		}
 		zend_call_known_function(close_fn, unified, unified->ce, &close_ret, 0, NULL, NULL);
-	}
-	if (EG(exception)) {
-		zval_ptr_dtor(&pipe_streams);
-		RETURN_THROWS();
-	}
-	if (Z_TYPE(close_ret) == IS_LONG) {
-		exit_code = Z_LVAL(close_ret);
-	}
-	zval_ptr_dtor(&close_ret);
-	ZVAL_UNDEF(&close_ret);
-
-	if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
-		zend_function *should_release_fn = raidkon_exec_lookup_method(
-			unified->ce,
-			"shouldReleaseHandlerWhenResourceDestroyed"
-		);
-
-		if (should_release_fn) {
-			zend_call_known_function(should_release_fn, unified, unified->ce, &should_release, 0, NULL, NULL);
-		} else {
-			ZVAL_FALSE(&should_release);
-		}
 		if (EG(exception)) {
-			zval_ptr_dtor(&should_release);
 			zval_ptr_dtor(&pipe_streams);
 			RETURN_THROWS();
 		}
-		{
-			bool has_open_pipes = raidkon_exec_pipe_streams_has_open(&pipe_streams);
+		if (Z_TYPE(close_ret) == IS_LONG) {
+			exit_code = Z_LVAL(close_ret);
+		}
+		zval_ptr_dtor(&close_ret);
+		ZVAL_UNDEF(&close_ret);
 
-			if (Z_TYPE(should_release) != IS_TRUE && has_open_pipes) {
+		if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
+			zend_function *should_release_fn = raidkon_exec_lookup_method(
+				unified->ce,
+				"shouldReleaseHandlerWhenResourceDestroyed"
+			);
+
+			if (should_release_fn) {
+				zend_call_known_function(should_release_fn, unified, unified->ce, &should_release, 0, NULL, NULL);
+			} else {
+				ZVAL_FALSE(&should_release);
+			}
+			if (EG(exception)) {
+				zval_ptr_dtor(&should_release);
+				zval_ptr_dtor(&pipe_streams);
+				RETURN_THROWS();
+			}
+			if (Z_TYPE(should_release) != IS_TRUE && has_open_pipes_before_close) {
 				ZVAL_OBJ_COPY(&retain_args[0], unified);
 				ZVAL_COPY(&retain_args[1], &pipe_streams);
 				raidkon_exec_call_static(raidkon_unified_exec_proc_pipe_orphan_registry_ce, "retain", retain_args, 2, NULL);
@@ -3134,18 +3131,18 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				ZVAL_UNDEF(&retain_args[0]);
 				ZVAL_UNDEF(&retain_args[1]);
 				raidkon_unified_process_resource_mark_orphan_retained(process);
-			} else if (!has_open_pipes) {
+			} else if (!has_open_pipes_before_close) {
 				raidkon_unified_exec_orphan_hooks_only(unified);
 				if (Z_TYPE(should_release) != IS_TRUE) {
 					raidkon_unified_process_resource_clear_handler(process);
 					raidkon_unified_process_resource_defer_handler_release(unified);
 				}
 			}
-		}
-		zval_ptr_dtor(&should_release);
-		ZVAL_UNDEF(&should_release);
+			zval_ptr_dtor(&should_release);
+			ZVAL_UNDEF(&should_release);
 
-		raidkon_unified_process_resource_mark_closed(process);
+			raidkon_unified_process_resource_mark_closed(process);
+		}
 	}
 
 	zval_ptr_dtor(&pipe_streams);
