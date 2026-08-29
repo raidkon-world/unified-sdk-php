@@ -3155,8 +3155,6 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	if (!raidkon_exec_php_bridge_eval_is_active()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
-	} else if (!has_open_pipes_before_close && raidkon_exec_orphan_registry_is_empty()) {
-		raidkon_exec_drain_embed_epoch_during_eval();
 	}
 	raidkon_exec_reset_embed_epoch_state();
 
