@@ -285,6 +285,7 @@ void raidkon_unified_bootstrap_rinit(void)
 {
 	raidkon_unified_bootstrap_spl_classes();
 	raidkon_unified_aliases_try_ini_bootstrap();
+	raidkon_unified_fs_apply_chdir_ini();
 	raidkon_unified_exec_try_ini_auto_register_parsers();
 }
 

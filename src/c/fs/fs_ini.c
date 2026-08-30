@@ -10,6 +10,7 @@
 #include "ext/standard/info.h"
 #include "../extension.h"
 #include "../extension_globals.h"
+#include "api.h"
 #include "fs_ini.h"
 
 ZEND_EXTERN_MODULE_GLOBALS(raidkon_unified)
@@ -56,6 +57,41 @@ static bool raidkon_unified_ini_flag_enabled(const char *value)
 bool raidkon_unified_ini_auto_bootstrap_enabled(void)
 {
 	return raidkon_unified_ini_flag_enabled(RAIDKON_UNIFIED_G(auto_bootstrap));
+}
+
+void raidkon_unified_fs_apply_chdir_ini(void)
+{
+	const char *path = RAIDKON_UNIFIED_G(fs_chdir);
+	zval func, arg, ret, handler;
+	zend_string *mount;
+
+	if (path == NULL || path[0] == '\0') {
+		return;
+	}
+	/* Embed phpbin: mount/chdir after Go host init (EmbedRunner), not at RINIT. */
+	if (getenv("EMBED_UFSR_PATH") != NULL && getenv("EMBED_UFSR_PATH")[0] != '\0') {
+		return;
+	}
+	mount = zend_string_init("/container/app", sizeof("/container/app") - 1, 0);
+	raidkon_fs_handler_resolve_present(mount, &handler);
+	if (Z_TYPE(handler) == IS_UNDEF) {
+		zend_string_release(mount);
+		return;
+	}
+	zval_ptr_dtor(&handler);
+	zend_string_release(mount);
+
+	ZVAL_UNDEF(&ret);
+	ZVAL_STRING(&func, "chdir");
+	ZVAL_STRING(&arg, path);
+	if (call_user_function(EG(function_table), NULL, &func, &ret, 1, &arg) != SUCCESS
+		|| Z_TYPE(ret) != IS_TRUE
+	) {
+		zend_error(E_WARNING, "raidkon_unified: fs.chdir failed for path \"%s\"", path);
+	}
+	zval_ptr_dtor(&func);
+	zval_ptr_dtor(&arg);
+	zval_ptr_dtor(&ret);
 }
 
 void raidkon_unified_fs_php_ini_minfo(void)

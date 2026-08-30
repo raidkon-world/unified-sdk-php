@@ -143,11 +143,21 @@ static void raidkon_unified_exec_manifest_dispatch(
 	if (!raidkon_unified_exec_override_is_embed_host()) {
 		if (strcmp(internal, "proc_open") == 0) {
 			zval *cwd_arg = NULL;
+			zval *command_arg = ZEND_CALL_ARG(execute_data, 1);
+			zval *descriptor_arg = num_args >= 2 ? ZEND_CALL_ARG(execute_data, 2) : NULL;
+			bool route_polyfill = 0;
 
 			if (num_args >= 4) {
 				cwd_arg = ZEND_CALL_ARG(execute_data, 4);
 			}
-			if (!cwd_arg || !raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+			if (cwd_arg && raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+				route_polyfill = 1;
+			} else if (command_arg && descriptor_arg
+				&& raidkon_exec_proc_open_should_quiet_stdin_command(command_arg, descriptor_arg)
+			) {
+				route_polyfill = 1;
+			}
+			if (!route_polyfill) {
 				raidkon_unified_exec_proc_open_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
 				return;
 			}

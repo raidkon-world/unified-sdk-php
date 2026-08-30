@@ -12,6 +12,8 @@ void raidkon_unified_fs_php_ini_minfo(void);
 
 bool raidkon_unified_ini_auto_bootstrap_enabled(void);
 
+void raidkon_unified_fs_apply_chdir_ini(void);
+
 void raidkon_unified_aliases_try_ini_bootstrap(void);
 
 #endif
