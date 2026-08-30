@@ -1149,12 +1149,8 @@ PHP_METHOD(ProcPipeOrphanRegistry, notifyPipeClosed)
 
 			if (process_zv && Z_TYPE_P(process_zv) == IS_OBJECT) {
 				entry_pid = (zend_ulong) Z_OBJ_HANDLE_P(process_zv);
-				if (raidkon_exec_php_bridge_eval_is_active()) {
-					raidkon_unified_exec_orphan_hooks_only(Z_OBJ_P(process_zv));
-					raidkon_unified_process_resource_defer_handler_release(Z_OBJ_P(process_zv));
-				} else {
-					raidkon_exec_finalize_orphaned_process(Z_OBJ_P(process_zv));
-				}
+				raidkon_unified_exec_orphan_hooks_only(Z_OBJ_P(process_zv));
+				raidkon_unified_process_resource_defer_handler_release(Z_OBJ_P(process_zv));
 			}
 			if (entry_pid) {
 				zend_hash_index_del(&raidkon_exec_orphan_registry, entry_pid);

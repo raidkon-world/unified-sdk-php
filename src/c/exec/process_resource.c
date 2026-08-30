@@ -333,13 +333,18 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 void raidkon_unified_process_resource_destroy(zval *value)
 {
 	zend_resource *res;
+	raidkon_unified_process_resource_data *data;
 
 	if (!raidkon_unified_process_resource_is(value)) {
 		return;
 	}
 
 	res = Z_RES_P(value);
-	if (raidkon_exec_php_bridge_eval_is_active()) {
+	data = raidkon_unified_process_resource_data_from(value);
+	if (
+		raidkon_exec_php_bridge_eval_is_active()
+		|| (data && data->orphan_retained)
+	) {
 		GC_ADDREF(res);
 		zend_hash_next_index_insert_ptr(&raidkon_deferred_process_resource_destroys, res);
 		return;

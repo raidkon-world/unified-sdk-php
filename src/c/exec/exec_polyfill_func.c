@@ -665,6 +665,29 @@ void raidkon_exec_deliver_deferred_embed_command_starts(void)
 	zval_ptr_dtor(&ret);
 }
 
+void raidkon_exec_flush_pending_stream_select_stdin(void)
+{
+	static zend_class_entry *embed_executer_ce = NULL;
+	zval ret;
+
+	if (!raidkon_exec_is_embed_host()) {
+		return;
+	}
+
+	if (!embed_executer_ce) {
+		embed_executer_ce = raidkon_exec_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+	}
+	if (!embed_executer_ce) {
+		return;
+	}
+
+	if (raidkon_exec_call_static(embed_executer_ce, "flushPendingStreamSelectStdin", NULL, 0, &ret) != SUCCESS) {
+		return;
+	}
+
+	zval_ptr_dtor(&ret);
+}
+
 static bool raidkon_exec_proc_open_should_use_polyfill(zval *cwd)
 {
 	if (raidkon_exec_is_embed_host()) {
@@ -3161,14 +3184,16 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 	zval_ptr_dtor(&pipe_streams);
 
 	if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
-		raidkon_unified_process_resource_destroy(process);
+		if (!has_open_pipes_before_close) {
+			raidkon_unified_process_resource_destroy(process);
+		}
 	}
 
-	if (!raidkon_exec_php_bridge_eval_is_active()) {
+	if (!raidkon_exec_php_bridge_eval_is_active() && raidkon_exec_orphan_registry_is_empty()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
+		raidkon_exec_reset_embed_epoch_state();
 	}
-	raidkon_exec_reset_embed_epoch_state();
 
 	RETURN_LONG(exit_code);
 }
@@ -3181,6 +3206,8 @@ void raidkon_exec_dispatch_proc_get_status_zval(zval *process, zval *return_valu
 	if (!process || !return_value) {
 		return;
 	}
+
+	raidkon_exec_flush_pending_stream_select_stdin();
 
 	unified = raidkon_exec_resolve_unified_process(process);
 	if (unified) {
