@@ -90,6 +90,45 @@ static bool raidkon_unified_exec_proc_open_cwd_is_virtual_mount(const zval *cwd)
 	return !native;
 }
 
+static void raidkon_unified_exec_proc_open_apply_quiet_ini(
+	INTERNAL_FUNCTION_PARAMETERS,
+	uint32_t num_args
+)
+{
+	zval *command_arg = ZEND_CALL_ARG(execute_data, 1);
+	zval *descriptor_arg = num_args >= 2 ? ZEND_CALL_ARG(execute_data, 2) : NULL;
+
+	if (!command_arg || !descriptor_arg) {
+		return;
+	}
+	if (Z_TYPE_P(command_arg) == IS_ARRAY
+		&& raidkon_exec_proc_open_should_quiet_stdin_job(command_arg, descriptor_arg)
+	) {
+		zval command_work;
+
+		ZVAL_COPY(&command_work, command_arg);
+		if (raidkon_exec_inject_proc_quiet_ini(&command_work)) {
+			zval_ptr_dtor(command_arg);
+			ZVAL_COPY_VALUE(command_arg, &command_work);
+		} else {
+			zval_ptr_dtor(&command_work);
+		}
+	} else if (Z_TYPE_P(command_arg) == IS_STRING
+		&& raidkon_exec_proc_open_should_quiet_stdin_command(command_arg, descriptor_arg)
+	) {
+		zval argv_from_string;
+
+		if (raidkon_exec_tokenize_command_string(Z_STR_P(command_arg), &argv_from_string)
+			&& raidkon_exec_inject_proc_quiet_ini(&argv_from_string)
+		) {
+			zval_ptr_dtor(command_arg);
+			ZVAL_COPY_VALUE(command_arg, &argv_from_string);
+		} else {
+			zval_ptr_dtor(&argv_from_string);
+		}
+	}
+}
+
 static void raidkon_unified_exec_proc_open_passthrough_orig(
 	INTERNAL_FUNCTION_PARAMETERS,
 	zif_handler orig_handler
@@ -143,21 +182,12 @@ static void raidkon_unified_exec_manifest_dispatch(
 	if (!raidkon_unified_exec_override_is_embed_host()) {
 		if (strcmp(internal, "proc_open") == 0) {
 			zval *cwd_arg = NULL;
-			zval *command_arg = ZEND_CALL_ARG(execute_data, 1);
-			zval *descriptor_arg = num_args >= 2 ? ZEND_CALL_ARG(execute_data, 2) : NULL;
-			bool route_polyfill = 0;
 
 			if (num_args >= 4) {
 				cwd_arg = ZEND_CALL_ARG(execute_data, 4);
 			}
-			if (cwd_arg && raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
-				route_polyfill = 1;
-			} else if (command_arg && descriptor_arg
-				&& raidkon_exec_proc_open_should_quiet_stdin_command(command_arg, descriptor_arg)
-			) {
-				route_polyfill = 1;
-			}
-			if (!route_polyfill) {
+			if (!cwd_arg || !raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+				raidkon_unified_exec_proc_open_apply_quiet_ini(INTERNAL_FUNCTION_PARAM_PASSTHRU, num_args);
 				raidkon_unified_exec_proc_open_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
 				return;
 			}
