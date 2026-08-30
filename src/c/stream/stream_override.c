@@ -32,6 +32,10 @@ static void raidkon_unified_stream_override_internal_handler(
 		return;
 	}
 
+	if (*orig_storage && func->internal_function.handler == replacement) {
+		return;
+	}
+
 	*orig_storage = func->internal_function.handler;
 	func->internal_function.handler = replacement;
 }

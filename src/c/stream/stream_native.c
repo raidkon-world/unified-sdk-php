@@ -79,22 +79,24 @@ static bool raidkon_unified_stream_select_empty_arrays_value_error(void)
 }
 
 static zend_result raidkon_unified_stream_native_call_select(
+	zend_function *func,
+	zif_handler orig,
 	zval *args,
 	uint32_t num_args,
 	zval *return_value
 )
 {
-	zval func_zv;
 	zend_result result = FAILURE;
 	int old_reporting = EG(error_reporting);
 
-	ZVAL_STRING(&func_zv, "stream_select");
-
 	for (;;) {
+		zend_bool bailout = 0;
+
 		zend_try {
 			EG(error_reporting) = 0;
-			result = call_user_function(EG(function_table), NULL, &func_zv, return_value, num_args, args);
+			zend_call_known_function(func, NULL, NULL, return_value, num_args, args, NULL);
 			EG(error_reporting) = old_reporting;
+			result = EG(exception) ? FAILURE : SUCCESS;
 		} zend_catch {
 			EG(error_reporting) = old_reporting;
 			if (raidkon_unified_stream_select_empty_arrays_value_error()) {
@@ -103,9 +105,12 @@ static zend_result raidkon_unified_stream_native_call_select(
 				result = SUCCESS;
 				break;
 			}
-			zval_ptr_dtor(&func_zv);
-			zend_bailout();
+			bailout = 1;
 		} zend_end_try();
+
+		if (bailout) {
+			zend_bailout();
+		}
 
 		if (raidkon_unified_stream_select_empty_arrays_value_error()) {
 			zend_clear_exception();
@@ -128,8 +133,6 @@ static zend_result raidkon_unified_stream_native_call_select(
 
 		raidkon_unified_reset_last_error();
 	}
-
-	zval_ptr_dtor(&func_zv);
 
 	return result;
 }
@@ -164,7 +167,7 @@ zend_result raidkon_unified_stream_native_call(
 	func->internal_function.handler = orig;
 
 	if (strcmp(internal, "stream_select") == 0) {
-		result = raidkon_unified_stream_native_call_select(args, num_args, return_value);
+		result = raidkon_unified_stream_native_call_select(func, orig, args, num_args, return_value);
 	} else {
 		zval func_zv;
 

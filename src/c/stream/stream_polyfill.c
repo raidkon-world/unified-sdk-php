@@ -141,12 +141,17 @@ static bool raidkon_stream_use_embed_select_path(zval *read, zval *write, zval *
 			(read && Z_TYPE_P(read) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL_P(read)) > 0)
 			|| (except && Z_TYPE_P(except) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL_P(except)) > 0)
 		)) {
-		if (raidkon_stream_is_embed_host()
-			&& raidkon_stream_watch_all_native(read, write, except)) {
+		/* Native OS popen/proc pipes: always delegate to PHP core (embed + plain php-crypt). */
+		if (raidkon_stream_watch_all_native(read, write, except)) {
 			return false;
 		}
 
-		return true;
+		/* Workaround only for embed/unified proc pipes — not plain php-crypt proc_open. */
+		if (raidkon_stream_is_embed_host() || raidkon_stream_watch_has_unified_io(read, write, except)) {
+			return true;
+		}
+
+		return false;
 	}
 
 	return false;
@@ -2356,6 +2361,11 @@ static bool raidkon_stream_array_all_native(zval *arr)
 		php_stream *stream = raidkon_stream_from_zval(zv);
 
 		if (!stream) {
+			if (Z_TYPE_P(zv) == IS_RESOURCE) {
+				has_stream = 1;
+				continue;
+			}
+
 			return 0;
 		}
 		has_stream = 1;
@@ -2805,6 +2815,18 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 		RETURN_THROWS();
 	}
 
+	/* Plain php-crypt / native proc_open pipes: delegate straight to PHP core. */
+	if (!raidkon_stream_is_embed_host()
+		&& raidkon_stream_has_watch_streams(read, write, except)
+		&& raidkon_stream_watch_all_native(read, write, except)) {
+		zif_handler orig = raidkon_unified_stream_get_orig_handler("stream_select");
+
+		if (orig) {
+			orig(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+			return;
+		}
+	}
+
 	if (seconds != 0 || microseconds != 0) {
 		has_deadline = 1;
 		deadline = raidkon_stream_now_seconds() + (double) seconds + (double) microseconds / 1000000.0;
@@ -3085,9 +3107,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 		if (!raidkon_stream_use_embed_select_path(read, write, except)) {
 			bool native_track_depth = !embed_select_guard;
 
-			/* Native OS fds (popen): skip embed enter/leave — leaveStreamSelect poisons proc_open. */
-			if (raidkon_stream_is_embed_host()
-				&& raidkon_stream_watch_all_native(read, write, except)) {
+			/* Native OS fds (popen/proc): skip embed enter/leave — poisons proc_open. */
+			if (raidkon_stream_watch_all_native(read, write, except)) {
 				native_track_depth = false;
 			}
 
