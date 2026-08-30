@@ -8,6 +8,8 @@
 #include "../stream/stream_internal.h"
 
 #include <dlfcn.h>
+#include <sys/stat.h>
+#include <string.h>
 
 typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
 
@@ -237,4 +239,49 @@ void raidkon_exec_copy_property(zend_object *obj, const char *name, zval *value)
 zval *raidkon_exec_read_property(zend_object *obj, const char *name)
 {
 	return zend_read_property(obj->ce, obj, name, strlen(name), 0, NULL);
+}
+
+zend_string *raidkon_exec_resolve_launcher_from_embed_ufsr(void)
+{
+	static const char *names[] = {"phpbin", "phpbin-standalone", NULL};
+	const char *ufsr = getenv("EMBED_UFSR_PATH");
+	char dir[4096];
+	char buf[4096];
+	struct stat st;
+	size_t len;
+
+	if (!ufsr || ufsr[0] == '\0') {
+		return NULL;
+	}
+
+	snprintf(dir, sizeof(dir), "%s", ufsr);
+	len = strlen(dir);
+	while (len > 1 && dir[len - 1] != '/') {
+		len--;
+	}
+	dir[len] = '\0';
+	for (int level = 0; level < 4; level++) {
+		for (int n = 0; names[n] != NULL; n++) {
+			snprintf(buf, sizeof(buf), "%s/%s", dir, names[n]);
+			if (stat(buf, &st) == 0 && S_ISREG(st.st_mode)
+				&& (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0
+			) {
+				return zend_string_init(buf, strlen(buf), 0);
+			}
+		}
+
+		len = strlen(dir);
+		while (len > 1 && dir[len - 1] == '/') {
+			dir[--len] = '\0';
+		}
+		while (len > 1 && dir[len - 1] != '/') {
+			len--;
+		}
+		if (len <= 1) {
+			break;
+		}
+		dir[len] = '\0';
+	}
+
+	return NULL;
 }

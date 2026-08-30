@@ -110,21 +110,10 @@ static zend_string *raidkon_exec_resolve_runner_launcher(void)
 
 	/* stub-ufsr-prebin: no host-visible run.php; launcher is bundle phpbin. */
 	{
-		const char *ufsr = getenv("EMBED_UFSR_PATH");
+		zend_string *embed_launcher = raidkon_exec_resolve_launcher_from_embed_ufsr();
 
-		if (ufsr && ufsr[0] != '\0') {
-			snprintf(buf, sizeof(buf), "%s/../phpbin", ufsr);
-			if (stat(buf, &st) == 0 && S_ISREG(st.st_mode)
-				&& (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0
-			) {
-				return zend_string_init(buf, strlen(buf), 0);
-			}
-			snprintf(buf, sizeof(buf), "%s/../phpbin-standalone", ufsr);
-			if (stat(buf, &st) == 0 && S_ISREG(st.st_mode)
-				&& (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0
-			) {
-				return zend_string_init(buf, strlen(buf), 0);
-			}
+		if (embed_launcher) {
+			return embed_launcher;
 		}
 	}
 

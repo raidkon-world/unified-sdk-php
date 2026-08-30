@@ -48,4 +48,7 @@ void raidkon_exec_drain_embed_epoch_during_eval(void);
 
 bool raidkon_exec_orphan_registry_is_empty(void);
 
+/* stub-ufsr-prebin: resolve bundle phpbin from EMBED_UFSR_PATH (incl. .tmp work copy). */
+zend_string *raidkon_exec_resolve_launcher_from_embed_ufsr(void);
+
 #endif
