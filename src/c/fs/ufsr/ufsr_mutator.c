@@ -771,12 +771,12 @@ PHP_METHOD(raidkon_ufsr_image_mutator, mutateMetadata)
 static const zend_function_entry raidkon_ufsr_mutator_methods[] = {
 	ZEND_ME(raidkon_ufsr_image_mutator, __construct, arginfo_raidkon_ufsr_mutator_construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(raidkon_ufsr_image_mutator, createEntry, arginfo_raidkon_ufsr_mutator_createEntry, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, superblock, NULL, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, refresh, NULL, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, writeFileContent, NULL, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, deleteEntry, NULL, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, ensureDirectory, NULL, ZEND_ACC_PUBLIC)
-	ZEND_ME(raidkon_ufsr_image_mutator, mutateMetadata, NULL, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, superblock, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, refresh, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, writeFileContent, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, deleteEntry, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, ensureDirectory, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_image_mutator, mutateMetadata, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 

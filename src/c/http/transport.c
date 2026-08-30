@@ -3,6 +3,7 @@
 #endif
 
 #include "php.h"
+#include "../raidkon_arginfo.h"
 #include "Zend/zend_API.h"
 #include "../raidkon_php_compat.h"
 #include "Zend/zend_exceptions.h"
@@ -245,7 +246,7 @@ static void raidkon_http_transport_poll_fn(INTERNAL_FUNCTION_PARAMETERS)
 }
 
 static const zend_function_entry raidkon_http_transport_internal_functions[] = {
-	ZEND_NAMED_FE(raidkon_http_transport_poll, raidkon_http_transport_poll_fn, NULL)
+	ZEND_NAMED_FE(raidkon_http_transport_poll, raidkon_http_transport_poll_fn, arginfo_raidkon_no_params)
 	ZEND_FE_END
 };
 

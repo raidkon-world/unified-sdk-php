@@ -3,6 +3,7 @@
 #endif
 
 #include "php.h"
+#include "../raidkon_arginfo.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_closures.h"
 #include "async_internal.h"
@@ -46,7 +47,7 @@ static void raidkon_race_on_settled(INTERNAL_FUNCTION_PARAMETERS)
 }
 
 static const zend_function_entry raidkon_race_listener_def[] = {
-	ZEND_NAMED_FE(raidkon_race_on_settled, raidkon_race_on_settled, NULL)
+	ZEND_NAMED_FE(raidkon_race_on_settled, raidkon_race_on_settled, arginfo_raidkon_no_params)
 	ZEND_FE_END
 };
 

@@ -3,12 +3,13 @@
 #endif
 
 #include "php.h"
+#include "../raidkon_arginfo.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_closures.h"
 #include "async_internal.h"
 
 static const zend_function_entry raidkon_async_internal_functions[] = {
-	ZEND_NAMED_FE(raidkon_promise_fiber_entry, raidkon_promise_fiber_entry, NULL)
+	ZEND_NAMED_FE(raidkon_promise_fiber_entry, raidkon_promise_fiber_entry, arginfo_raidkon_no_params)
 	ZEND_FE_END
 };
 

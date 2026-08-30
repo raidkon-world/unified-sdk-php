@@ -3,6 +3,7 @@
 
 #include "php.h"
 #include "../../raidkon_php_compat.h"
+#include "../../raidkon_arginfo.h"
 #include <stdint.h>
 #include <stdbool.h>
 

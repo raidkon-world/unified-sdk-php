@@ -3,6 +3,7 @@
 #endif
 
 #include "php.h"
+#include "../raidkon_arginfo.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_interfaces.h"
 #include "async_internal.h"
@@ -45,7 +46,7 @@ static void raidkon_async_timeout_fire(INTERNAL_FUNCTION_PARAMETERS)
 }
 
 static const zend_function_entry raidkon_async_timeout_fire_def[] = {
-	ZEND_NAMED_FE(raidkon_async_timeout_fire, raidkon_async_timeout_fire, NULL)
+	ZEND_NAMED_FE(raidkon_async_timeout_fire, raidkon_async_timeout_fire, arginfo_raidkon_no_params)
 	ZEND_FE_END
 };
 

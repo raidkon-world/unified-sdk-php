@@ -186,11 +186,11 @@ PHP_METHOD(ListIterator, rewind)
 
 static const zend_function_entry raidkon_fs_list_iterator_methods[] = {
 	PHP_ME(ListIterator, __construct, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(ListIterator, current, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(ListIterator, key, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(ListIterator, next, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(ListIterator, valid, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(ListIterator, rewind, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
+	PHP_ME(ListIterator, current, arginfo_raidkon_spl_fs_iterator_current, ZEND_ACC_PUBLIC)
+	PHP_ME(ListIterator, key, arginfo_raidkon_spl_fs_iterator_key, ZEND_ACC_PUBLIC)
+	PHP_ME(ListIterator, next, arginfo_raidkon_spl_fs_iterator_next, ZEND_ACC_PUBLIC)
+	PHP_ME(ListIterator, valid, arginfo_raidkon_spl_fs_iterator_valid, ZEND_ACC_PUBLIC)
+	PHP_ME(ListIterator, rewind, arginfo_raidkon_spl_fs_iterator_rewind, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
