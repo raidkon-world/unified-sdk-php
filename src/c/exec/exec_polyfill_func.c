@@ -2466,10 +2466,26 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	if (Z_TYPE_P(command) == IS_STRING
 		&& raidkon_exec_command_string_needs_shell(Z_STR_P(command))
 	) {
-		if (orig) {
-			orig(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+		if (!raidkon_exec_is_embed_host()) {
+			if (orig) {
+				orig(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+				return;
+			}
+			raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
 			return;
 		}
+		array_init(&argv_from_string);
+		add_next_index_str(&argv_from_string, zend_string_init("/bin/sh", sizeof("/bin/sh") - 1, 0));
+		add_next_index_str(&argv_from_string, zend_string_init("-c", sizeof("-c") - 1, 0));
+		Z_ADDREF_P(command);
+		add_next_index_zval(&argv_from_string, command);
+		spec = raidkon_exec_spec_from_argv(&argv_from_string);
+		zval_ptr_dtor(&argv_from_string);
+		if (!spec) {
+			raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
+			return;
+		}
+		goto proc_open_execute_registry;
 	}
 
 	if (Z_TYPE_P(descriptor_spec) == IS_ARRAY
@@ -2482,7 +2498,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		RETURN_FALSE;
 	}
 
-	if (Z_TYPE_P(command) == IS_STRING) {
+	if (Z_TYPE_P(command) == IS_STRING && !command_argv) {
 		if (!raidkon_exec_command_string_needs_shell(Z_STR_P(command))
 			&& raidkon_exec_tokenize_command_string(Z_STR_P(command), &argv_from_string)
 		) {
