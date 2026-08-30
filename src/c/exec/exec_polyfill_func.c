@@ -948,6 +948,9 @@ static bool raidkon_exec_arg_is_script_path(zval *zv)
 	if (Z_STRVAL_P(zv)[0] == '-') {
 		return 0;
 	}
+	if (memchr(Z_STRVAL_P(zv), '=', Z_STRLEN_P(zv)) != NULL) {
+		return 0;
+	}
 	if (Z_STRVAL_P(zv)[0] == '/') {
 		return 1;
 	}
@@ -975,6 +978,9 @@ static bool raidkon_exec_argv_has_execute_target(zval *argv)
 		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
 		if (!zv || Z_TYPE_P(zv) != IS_STRING) {
 			continue;
+		}
+		if (zend_string_equals_literal(Z_STR_P(zv), "--")) {
+			break;
 		}
 		if (Z_STRLEN_P(zv) == 2 && Z_STRVAL_P(zv)[0] == '-' && Z_STRVAL_P(zv)[1] == 'f') {
 			return 1;
@@ -1101,12 +1107,15 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 	bool need_display_errors = 0;
 	bool need_pcov_off = !raidkon_exec_argv_has_d_ini_value(argv, "pcov.enabled");
 	bool need_deprecation_off = !raidkon_exec_argv_has_d_ini_value(argv, "error_reporting");
+	bool need_fs_chdir_off = 0;
 	bool need_stub_prepend = 0;
 	char stub_prepend_path[4096];
 
 	if (!argv || Z_TYPE_P(argv) != IS_ARRAY) {
 		return 0;
 	}
+	need_fs_chdir_off = !raidkon_exec_argv_has_d_ini_value(argv, "fs.chdir");
+	need_display_errors = 1;
 	if (!raidkon_exec_argv_has_d_ini_value(argv, "auto_prepend_file")
 	) {
 		zend_string *launcher = raidkon_exec_resolve_runner_launcher();
@@ -1130,7 +1139,7 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 			zend_string_release(launcher);
 		}
 	}
-	if (!need_display_errors && !need_stub_prepend && !need_pcov_off && !need_deprecation_off) {
+	if (!need_stub_prepend && !need_pcov_off && !need_deprecation_off && !need_fs_chdir_off) {
 		return 0;
 	}
 	num = zend_hash_num_elements(Z_ARRVAL_P(argv));
@@ -1163,7 +1172,14 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 		}
 		if (need_display_errors
 			&& (raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_errors")
-				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_startup_errors"))
+				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_startup_errors")
+				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "log_errors"))
+		) {
+			idx++;
+			continue;
+		}
+		if (need_fs_chdir_off
+			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "fs.chdir")
 		) {
 			idx++;
 			continue;
@@ -1177,18 +1193,30 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 		ZVAL_COPY(&z_copy, zv);
 		zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
 	}
-	if (need_display_errors || need_stub_prepend || need_pcov_off || need_deprecation_off) {
-		zval z_dflag, z_dval, z_startup_flag, z_startup_val;
+	if (need_display_errors || need_stub_prepend || need_pcov_off || need_deprecation_off
+		|| need_fs_chdir_off
+	) {
+		zval z_dflag, z_dval, z_startup_flag, z_startup_val, z_log_flag, z_log_val;
 
 		if (need_display_errors) {
 			ZVAL_STRING(&z_dflag, "-d");
-			ZVAL_STRING(&z_dval, "display_errors=stderr");
+			ZVAL_STRING(&z_dval, "display_errors=0");
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_dflag);
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_dval);
 			ZVAL_STRING(&z_startup_flag, "-d");
-			ZVAL_STRING(&z_startup_val, "display_startup_errors=stderr");
+			ZVAL_STRING(&z_startup_val, "display_startup_errors=0");
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_startup_flag);
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_startup_val);
+			ZVAL_STRING(&z_log_flag, "-d");
+			ZVAL_STRING(&z_log_val, "log_errors=0");
+			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_log_flag);
+			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_log_val);
+		}
+		if (need_fs_chdir_off) {
+			ZVAL_STRING(&z_dflag, "-d");
+			ZVAL_STRING(&z_dval, "fs.chdir=");
+			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_dflag);
+			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_dval);
 		}
 		if (need_pcov_off) {
 			ZVAL_STRING(&z_dflag, "-d");
@@ -1249,6 +1277,14 @@ bool raidkon_exec_proc_open_should_quiet_stdin_job(zval *argv, zval *descriptor_
 			continue;
 		}
 		return 0;
+	}
+	for (idx = 1; idx < num; idx++) {
+		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
+		if (zv && Z_TYPE_P(zv) == IS_STRING
+			&& zend_string_equals_literal(Z_STR_P(zv), "--")
+		) {
+			return 1;
+		}
 	}
 
 	return !raidkon_exec_argv_has_execute_target(argv);

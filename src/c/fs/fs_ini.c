@@ -68,6 +68,12 @@ void raidkon_unified_fs_apply_chdir_ini(void)
 	if (path == NULL || path[0] == '\0') {
 		return;
 	}
+	/* UFSR launcher/subprocess: run.php or subprocess-bootstrap chdirs after mount. */
+	if (getenv("RAIDKON_CODEGUARD_RUNNER_DIR") != NULL
+		&& getenv("RAIDKON_CODEGUARD_RUNNER_DIR")[0] != '\0'
+	) {
+		return;
+	}
 	/* Embed phpbin: mount/chdir after Go host init (EmbedRunner), not at RINIT. */
 	if (getenv("EMBED_UFSR_PATH") != NULL && getenv("EMBED_UFSR_PATH")[0] != '\0') {
 		return;
@@ -84,11 +90,7 @@ void raidkon_unified_fs_apply_chdir_ini(void)
 	ZVAL_UNDEF(&ret);
 	ZVAL_STRING(&func, "chdir");
 	ZVAL_STRING(&arg, path);
-	if (call_user_function(EG(function_table), NULL, &func, &ret, 1, &arg) != SUCCESS
-		|| Z_TYPE(ret) != IS_TRUE
-	) {
-		zend_error(E_WARNING, "raidkon_unified: fs.chdir failed for path \"%s\"", path);
-	}
+	call_user_function(EG(function_table), NULL, &func, &ret, 1, &arg);
 	zval_ptr_dtor(&func);
 	zval_ptr_dtor(&arg);
 	zval_ptr_dtor(&ret);
