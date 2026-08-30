@@ -3187,14 +3187,11 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		}
 	}
 
-	/* PHPUnit runs inside php_bridge_eval: reset stream_select epoch when pipes were
-	 * closed before proc_close; defer Go shutdown drain until eval ends. */
-	if (!has_open_pipes_before_close || raidkon_exec_orphan_registry_is_empty()) {
-		if (!has_open_pipes_before_close) {
-			raidkon_unified_process_resource_flush_deferred_handler_releases();
-		}
-		raidkon_exec_reset_embed_epoch_state();
+	/* Always reset stream_select epoch at proc_close; defer Go shutdown drain during eval. */
+	if (!has_open_pipes_before_close) {
+		raidkon_unified_process_resource_flush_deferred_handler_releases();
 	}
+	raidkon_exec_reset_embed_epoch_state();
 
 	if (!raidkon_exec_php_bridge_eval_is_active() && raidkon_exec_orphan_registry_is_empty()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
