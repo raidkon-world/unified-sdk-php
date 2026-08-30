@@ -1420,26 +1420,34 @@ static bool raidkon_fs_invoke_dispatch_opendir(zval *entity, zval *entity_path, 
 static bool raidkon_fs_invoke_dispatch_dir(zval *entity_path, zval *ret)
 {
 	zval path_str;
-
-	if (!raidkon_polyfill_fs_directory_ce) {
-		return 0;
-	}
+	zval args[1];
 
 	zend_call_method_with_0_params(Z_OBJ_P(entity_path), Z_OBJCE_P(entity_path), NULL, "getPath", &path_str);
 	if (EG(exception) || Z_TYPE(path_str) != IS_STRING) {
-		zval_ptr_dtor(&path_str);
+		if (Z_TYPE(path_str) != IS_UNDEF) {
+			zval_ptr_dtor(&path_str);
+		}
 		return 0;
 	}
 
-	object_init_ex(ret, raidkon_polyfill_fs_directory_ce);
-	zend_call_method_with_1_params(
-		Z_OBJ_P(ret), raidkon_polyfill_fs_directory_ce, NULL, "__construct", NULL, &path_str);
+	ZVAL_COPY(&args[0], &path_str);
+	if (!raidkon_unified_orig_call("dir", args, 1, ret)) {
+		zval_ptr_dtor(&args[0]);
+		zval_ptr_dtor(&path_str);
+		if (Z_TYPE_P(ret) != IS_UNDEF) {
+			zval_ptr_dtor(ret);
+		}
+		ZVAL_FALSE(ret);
+		return 1;
+	}
+	zval_ptr_dtor(&args[0]);
 	zval_ptr_dtor(&path_str);
 
 	if (EG(exception)) {
-		zval_ptr_dtor(ret);
-		ZVAL_FALSE(ret);
-		return 1;
+		if (Z_TYPE_P(ret) != IS_UNDEF) {
+			zval_ptr_dtor(ret);
+		}
+		return 0;
 	}
 
 	return 1;
@@ -2508,6 +2516,11 @@ static bool raidkon_fs_invoke_dispatch_internal(const char *func_lc, zval *args,
 	}
 
 	if (!raidkon_fs_invoke_get_source_path(func_lc, args, num_args, &source_path)) {
+		if ((strcmp(func_lc, "readdir") == 0 || strcmp(func_lc, "closedir") == 0
+				|| strcmp(func_lc, "rewinddir") == 0)
+			&& num_args > 0 && Z_TYPE(args[0]) == IS_RESOURCE) {
+			return raidkon_fs_invoke_php_internal(func_lc, args, num_args, ret);
+		}
 		if (strcmp(func_lc, "fopen") == 0) {
 			return raidkon_fs_invoke_php_internal(func_lc, args, num_args, ret);
 		}

@@ -57,6 +57,9 @@ extern zend_class_entry *raidkon_fs_finder_option_ce;
 extern zend_class_entry *raidkon_fs_entities_option_ce;
 extern zend_class_entry *raidkon_fs_iterator_option_ce;
 extern zend_class_entry *raidkon_fs_dir_option_ce;
+
+void raidkon_unified_spl_fs_stat_info_minit(void);
+void raidkon_unified_spl_fs_stat_info_mshutdown(void);
 extern zend_class_entry *raidkon_fs_filtered_iterator_ce;
 extern zend_class_entry *raidkon_fs_list_iterator_ce;
 extern zend_class_entry *raidkon_fs_entities_iterator_ce;

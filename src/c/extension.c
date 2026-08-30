@@ -94,6 +94,7 @@ PHP_RSHUTDOWN_FUNCTION(raidkon_unified)
 	raidkon_unified_http_rshutdown();
 	raidkon_unified_exec_rshutdown();
 	raidkon_unified_service_bridge_rshutdown();
+	raidkon_unified_stream_rshutdown();
 	raidkon_unified_fs_rshutdown();
 	return SUCCESS;
 }

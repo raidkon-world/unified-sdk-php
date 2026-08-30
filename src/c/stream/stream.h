@@ -9,6 +9,8 @@ void raidkon_unified_stream_minit(int module_number, int module_type);
 /* Re-apply internal stream_select override (embed worker / late handlers). */
 void raidkon_unified_stream_rinit(void);
 
+void raidkon_unified_stream_rshutdown(void);
+
 /* Деинициализация stream-подсистемы (зарезервировано под будущие ресурсы). */
 void raidkon_unified_stream_mshutdown(int module_number, int module_type);
 

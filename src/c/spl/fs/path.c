@@ -138,6 +138,24 @@ static zend_bool raidkon_fs_path_info_string_is_absolute(zend_string *path)
 	return 1;
 }
 
+static zend_string *raidkon_fs_path_info_basename_from_path(zend_string *path)
+{
+	const char *start = ZSTR_VAL(path);
+	size_t len = ZSTR_LEN(path);
+	size_t i;
+
+	while (len > 0 && start[len - 1] == '/') {
+		len--;
+	}
+	for (i = len; i > 0; i--) {
+		if (start[i - 1] == '/') {
+			return zend_string_init(start + i, len - i, 0);
+		}
+	}
+
+	return zend_string_init(start, len, 0);
+}
+
 static zend_string *raidkon_fs_path_info_alias_resolve(zend_string *path)
 {
 	zval arg, resolved;
@@ -203,7 +221,17 @@ static void raidkon_fs_path_info_populate(raidkon_fs_path_info_object *info)
 	path_str = Z_STR(path_str_zv);
 	info->absolute = raidkon_fs_path_info_string_is_absolute(path_str);
 
-	basename = raidkon_fs_path_info_alias_resolve(path_str);
+	{
+		zend_string *resolved = raidkon_fs_path_info_alias_resolve(path_str);
+
+		basename = NULL;
+		if (resolved && ZSTR_LEN(resolved) > 0) {
+			basename = raidkon_fs_path_info_basename_from_path(resolved);
+		}
+		if (resolved) {
+			zend_string_release(resolved);
+		}
+	}
 	if (basename && ZSTR_LEN(basename) > 0) {
 		info->basename = zend_string_copy(basename);
 		dot = strrchr(ZSTR_VAL(basename), '.');

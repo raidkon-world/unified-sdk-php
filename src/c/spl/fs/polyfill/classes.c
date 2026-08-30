@@ -1178,6 +1178,11 @@ static PHP_METHOD(raidkon_pf_Directory, __construct)
 		zval_ptr_dtor(&dir->entries);
 	}
 	if (!raidkon_polyfill_fs_spl_dir_entries(Z_STR(normalized), &dir->entries)) {
+		if (EG(exception)) {
+			zval_ptr_dtor(&normalized);
+			RETURN_THROWS();
+		}
+		raidkon_spl_fs_throw("raidkon\\unified\\exceptions\\RuntimeException", "Cannot open directory");
 		zval_ptr_dtor(&normalized);
 		RETURN_THROWS();
 	}

@@ -186,15 +186,26 @@ bool raidkon_polyfill_fs_spl_dir_entries(zend_string *path, zval *return_value)
 		}
 	} else if (Z_TYPE(entities) == IS_ARRAY) {
 		ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL(entities), idx, key, entity_zv) {
-			zval basename;
+			if (Z_TYPE_P(entity_zv) == IS_STRING) {
+				if (zend_string_equals_literal(Z_STR_P(entity_zv), ".")
+					|| zend_string_equals_literal(Z_STR_P(entity_zv), "..")) {
+					continue;
+				}
+				Z_ADDREF_P(entity_zv);
+				add_next_index_zval(&tail, entity_zv);
+				continue;
+			}
 			if (Z_TYPE_P(entity_zv) != IS_OBJECT) {
 				continue;
 			}
-			zend_call_method_with_0_params(Z_OBJ_P(entity_zv), Z_OBJCE_P(entity_zv), NULL, "basename", &basename);
-			if (!EG(exception) && Z_TYPE(basename) == IS_STRING) {
-				add_next_index_zval(&tail, &basename);
-			} else {
-				zval_ptr_dtor(&basename);
+			{
+				zval basename;
+				zend_call_method_with_0_params(Z_OBJ_P(entity_zv), Z_OBJCE_P(entity_zv), NULL, "basename", &basename);
+				if (!EG(exception) && Z_TYPE(basename) == IS_STRING) {
+					add_next_index_zval(&tail, &basename);
+				} else {
+					zval_ptr_dtor(&basename);
+				}
 			}
 		} ZEND_HASH_FOREACH_END();
 	}

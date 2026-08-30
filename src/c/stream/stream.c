@@ -13,6 +13,7 @@
 #include "stream.h"
 #include "stream_internal.h"
 #include "stream_classes.h"
+#include "stream_entity_directory.h"
 
 void raidkon_unified_stream_minit(int module_number, int module_type)
 {
@@ -25,7 +26,13 @@ void raidkon_unified_stream_minit(int module_number, int module_type)
 
 void raidkon_unified_stream_rinit(void)
 {
+	raidkon_unified_stream_entity_directory_rinit();
 	raidkon_unified_stream_override_rinit();
+}
+
+void raidkon_unified_stream_rshutdown(void)
+{
+	raidkon_unified_stream_entity_directory_rshutdown();
 }
 
 void raidkon_unified_stream_mshutdown(int module_number, int module_type)

@@ -15,8 +15,6 @@ zend_class_entry *raidkon_fs_open_option_ce;
 zend_class_entry *raidkon_fs_hash_option_ce;
 zend_class_entry *raidkon_fs_finder_option_ce;
 zend_class_entry *raidkon_fs_dir_option_ce;
-zend_class_entry *raidkon_fs_stat_info_ce;
-
 static zval *raidkon_fs_option_read_prop(zend_object *obj, const char *name, zval *rv)
 {
 	return zend_read_property(obj->ce, obj, name, strlen(name), 0, rv);
@@ -702,9 +700,6 @@ void raidkon_unified_spl_fs_options_minit(void)
 	raidkon_fs_dir_option_ce = raidkon_spl_fs_register_final_class(
 		"raidkon\\unified\\fs\\DirOption", raidkon_fs_dir_option_methods);
 	zend_class_implements(raidkon_fs_dir_option_ce, 1, raidkon_fs_dir_option_interface_ce);
-
-	raidkon_fs_stat_info_ce = raidkon_spl_fs_register_final_class("raidkon\\unified\\fs\\StatInfo", NULL);
-	zend_class_implements(raidkon_fs_stat_info_ce, 1, raidkon_fs_stat_info_interface_ce);
 
 	raidkon_fs_options_declare_defaults();
 }
