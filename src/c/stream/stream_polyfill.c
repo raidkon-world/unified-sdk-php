@@ -3083,12 +3083,20 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 		}
 
 		if (!raidkon_stream_use_embed_select_path(read, write, except)) {
-			if (!embed_select_guard) {
+			bool native_track_depth = !embed_select_guard;
+
+			/* Native OS fds (popen): skip embed enter/leave — leaveStreamSelect poisons proc_open. */
+			if (raidkon_stream_is_embed_host()
+				&& raidkon_stream_watch_all_native(read, write, except)) {
+				native_track_depth = false;
+			}
+
+			if (native_track_depth) {
 				raidkon_stream_embed_select_depth(true);
 			}
 			if (raidkon_unified_stream_native_call("stream_select", native_args, 5, &ret) == SUCCESS
 				&& Z_TYPE(ret) != IS_FALSE) {
-				if (!embed_select_guard) {
+				if (native_track_depth) {
 					raidkon_stream_embed_select_depth(false);
 				}
 				if (read && Z_TYPE_P(read) == IS_ARRAY) {
@@ -3116,7 +3124,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				return;
 			}
 
-			if (!embed_select_guard) {
+			if (native_track_depth) {
 				raidkon_stream_embed_select_depth(false);
 			}
 		}

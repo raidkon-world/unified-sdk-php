@@ -2957,9 +2957,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_popen)
 		return;
 	}
 
-	raidkon_exec_drain_deferred_php_shutdowns();
-	raidkon_unified_process_resource_flush_deferred_handler_releases();
-	/* Embed: shell popen via Execute/NativeProxy spawns nested phpbin and corrupts heap. */
+	/* Native popen only — do not drain embed epoch (drain during php_bridge_eval corrupts runtime). */
 	raidkon_exec_popen_native_fallback(command, mode, return_value);
 }
 
@@ -3189,10 +3187,18 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		}
 	}
 
+	/* PHPUnit runs inside php_bridge_eval: reset stream_select epoch when pipes were
+	 * closed before proc_close; defer Go shutdown drain until eval ends. */
+	if (!has_open_pipes_before_close || raidkon_exec_orphan_registry_is_empty()) {
+		if (!has_open_pipes_before_close) {
+			raidkon_unified_process_resource_flush_deferred_handler_releases();
+		}
+		raidkon_exec_reset_embed_epoch_state();
+	}
+
 	if (!raidkon_exec_php_bridge_eval_is_active() && raidkon_exec_orphan_registry_is_empty()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
-		raidkon_exec_reset_embed_epoch_state();
 	}
 
 	RETURN_LONG(exit_code);
