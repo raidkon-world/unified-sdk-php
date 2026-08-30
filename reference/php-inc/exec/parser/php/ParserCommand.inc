@@ -23,6 +23,10 @@ final class ParserCommand implements ParseCommandInterface
 			);
 		}
 
+		if (self::isShellBinary($cmd->exec) || self::isShellBinary($cmd->real_exec)) {
+			return false;
+		}
+
 		return self::isPhpBinary($cmd->real_exec) || self::isPhpBinary($cmd->exec);
 	}
 
@@ -33,7 +37,7 @@ final class ParserCommand implements ParseCommandInterface
 
 	private static function isPhpBinary(string $name): bool
 	{
-		if ($name === '') {
+		if ($name === '' || self::isShellBinary($name)) {
 			return false;
 		}
 
@@ -70,5 +74,12 @@ final class ParserCommand implements ParseCommandInterface
 		}
 
 		return $result;
+	}
+
+	private static function isShellBinary(string $name): bool
+	{
+		$base = \basename($name);
+
+		return \in_array($base, ['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'csh', 'tcsh'], true);
 	}
 }
