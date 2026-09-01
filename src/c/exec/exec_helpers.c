@@ -55,16 +55,36 @@ void raidkon_unified_flush_deferred_process_resources(void)
 	}
 }
 
-void raidkon_exec_drain_embed_epoch_during_eval(void)
+void raidkon_exec_begin_embed_proc_epoch(void)
+{
+	/* EpochBeforeProcOpen: drain deferred C+Go shutdown, then force_reset stream_select. */
+	raidkon_exec_drain_deferred_php_shutdowns();
+	raidkon_unified_flush_deferred_process_resources();
+	raidkon_exec_reset_embed_epoch_state();
+}
+
+void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases)
+{
+	/* Always force_reset at proc_close (safe during php_bridge_eval; does not drain nested evals). */
+	if (flush_handler_releases) {
+		raidkon_unified_process_resource_flush_deferred_handler_releases();
+	}
+	raidkon_exec_reset_embed_epoch_state();
+
+	/* Go shutdown drain only outside php_bridge_eval with empty orphan registry. */
+	if (!raidkon_exec_php_bridge_eval_is_active() && raidkon_exec_orphan_registry_is_empty()) {
+		raidkon_exec_drain_deferred_php_shutdowns();
+		raidkon_unified_flush_deferred_process_resources();
+	}
+}
+
+void raidkon_exec_end_embed_request_epoch(void)
 {
 	if (!raidkon_exec_php_bridge_eval_is_active()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
-		return;
 	}
-
-	raidkon_exec_drain_deferred_php_shutdowns();
-	raidkon_unified_process_resource_flush_deferred_handler_releases();
+	raidkon_exec_reset_embed_epoch_state();
 }
 
 void raidkon_exec_reset_embed_epoch_state(void)

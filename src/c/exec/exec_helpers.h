@@ -44,7 +44,12 @@ bool raidkon_exec_php_bridge_eval_is_active(void);
 
 void raidkon_exec_reset_embed_epoch_state(void);
 
-void raidkon_exec_drain_embed_epoch_during_eval(void);
+/* Documented embed proc epoch boundaries (see embedhost.EpochBoundary in Go). */
+void raidkon_exec_begin_embed_proc_epoch(void);
+
+void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases);
+
+void raidkon_exec_end_embed_request_epoch(void);
 
 bool raidkon_exec_orphan_registry_is_empty(void);
 

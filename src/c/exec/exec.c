@@ -44,9 +44,5 @@ void raidkon_unified_exec_rshutdown(void)
 	raidkon_unified_exec_polyfill_aux_rshutdown();
 	raidkon_unified_exec_execute_rshutdown();
 	raidkon_unified_exec_parser_rshutdown();
-	if (!raidkon_exec_php_bridge_eval_is_active()) {
-		raidkon_exec_drain_deferred_php_shutdowns();
-		raidkon_unified_flush_deferred_process_resources();
-	}
-	raidkon_exec_reset_embed_epoch_state();
+	raidkon_exec_end_embed_request_epoch();
 }
