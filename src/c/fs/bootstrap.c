@@ -58,6 +58,7 @@ bool raidkon_unified_fs_bootstrap_spl(
 		{"fs/interfaces.inc", "raidkon\\unified\\fs\\interfaces\\fsinterface", 0},
 		{"fs/AliasRegistry.inc", "raidkon\\unified\\fs\\aliasregistry", 0},
 		{"fs/FsRegistry.inc", "raidkon\\unified\\fs\\fsregistry", 0},
+		{"fs/MountRegistry.inc", "raidkon\\unified\\fs\\mountregistry", 0},
 		{"fs/iterators/FilteredIterator.inc", "raidkon\\unified\\fs\\iterators\\filterediterator", 0},
 		{"fs/Entity.inc", "raidkon\\unified\\fs\\entity", 0},
 		{"fs/EntityInfo.inc", "raidkon\\unified\\fs\\entityinfo", 0},

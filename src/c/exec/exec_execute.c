@@ -17,6 +17,7 @@
 #include "exec_interfaces.h"
 #include "exec_polyfill_aux.h"
 #include "exec_polyfill_func.h"
+#include "../fs/mount_registry.h"
 
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -24,8 +25,6 @@
 #include <errno.h>
 #include <poll.h>
 #include <unistd.h>
-
-#define RAIDKON_EXEC_PACK_MOUNT "/container/app"
 
 #define RAIDKON_EXEC_TIMEOUT_EXCEPTION "raidkon\\unified\\exceptions\\exec\\TimeoutException"
 #define RAIDKON_EXEC_COMMAND_EXCEPTION "raidkon\\unified\\exceptions\\exec\\CommandException"
@@ -830,8 +829,8 @@ static zend_string *raidkon_exec_resolve_runner_launcher(void)
 		return zend_string_init("/container/run.php", sizeof("/container/run.php") - 1, 0);
 	}
 
-	snprintf(buf, sizeof(buf), "%s/run.php", RAIDKON_EXEC_PACK_MOUNT);
-	if (stat(buf, &st) == 0 && S_ISREG(st.st_mode)) {
+	snprintf(buf, sizeof(buf), "%s/run.php", raidkon_mount_registry_primary() ? raidkon_mount_registry_primary() : "");
+	if (raidkon_mount_registry_primary() && stat(buf, &st) == 0 && S_ISREG(st.st_mode)) {
 		return zend_string_init(buf, strlen(buf), 0);
 	}
 
@@ -852,17 +851,24 @@ zend_bool raidkon_exec_rewrite_mount_spec_argv(zval *argv)
 	zval *script_zv, *arg0, new_argv, *extra, z_entry;
 	zend_string *launcher;
 	zend_ulong idx;
-	size_t mount_len = sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1;
+	size_t mount_len;
+	const char *mount;
 	zend_string *internal;
 
 	if (Z_TYPE_P(argv) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL_P(argv)) < 2) {
 		return 0;
 	}
 
+	mount = raidkon_mount_registry_primary();
+	mount_len = raidkon_mount_registry_primary_len();
+	if (!mount || mount_len == 0) {
+		return 0;
+	}
+
 	script_zv = zend_hash_index_find(Z_ARRVAL_P(argv), 1);
 	if (!script_zv || Z_TYPE_P(script_zv) != IS_STRING
 		|| ZSTR_LEN(Z_STR_P(script_zv)) <= mount_len + 1
-		|| memcmp(ZSTR_VAL(Z_STR_P(script_zv)), RAIDKON_EXEC_PACK_MOUNT, mount_len) != 0
+		|| memcmp(ZSTR_VAL(Z_STR_P(script_zv)), mount, mount_len) != 0
 		|| ZSTR_VAL(Z_STR_P(script_zv))[mount_len] != '/'
 	) {
 		return 0;

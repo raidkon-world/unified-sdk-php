@@ -17,11 +17,10 @@
 #include "../spl/exceptions.h"
 #include "../stream/stream_classes.h"
 #include "../fs/api.h"
+#include "../fs/mount_registry.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
-
-#define RAIDKON_EXEC_PACK_MOUNT "/container/app"
 
 extern zif_handler raidkon_unified_orig_proc_open;
 extern zif_handler raidkon_unified_orig_popen;
@@ -105,8 +104,8 @@ static zend_string *raidkon_exec_resolve_runner_launcher(void)
 		return zend_string_init("/container/run.php", sizeof("/container/run.php") - 1, 0);
 	}
 
-	snprintf(buf, sizeof(buf), "%s/run.php", RAIDKON_EXEC_PACK_MOUNT);
-	if (stat(buf, &st) == 0 && S_ISREG(st.st_mode)) {
+	snprintf(buf, sizeof(buf), "%s/run.php", raidkon_mount_registry_primary() ? raidkon_mount_registry_primary() : "");
+	if (raidkon_mount_registry_primary() && stat(buf, &st) == 0 && S_ISREG(st.st_mode)) {
 		return zend_string_init(buf, strlen(buf), 0);
 	}
 
@@ -961,11 +960,7 @@ static bool raidkon_exec_arg_is_script_path(zval *zv)
 
 static bool raidkon_exec_path_under_mount(zend_string *path)
 {
-	size_t mount_len = sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1;
-
-	return ZSTR_LEN(path) >= mount_len
-		&& memcmp(ZSTR_VAL(path), RAIDKON_EXEC_PACK_MOUNT, mount_len) == 0
-		&& (ZSTR_LEN(path) == mount_len || ZSTR_VAL(path)[mount_len] == '/');
+	return raidkon_mount_path_under_primary(path);
 }
 
 static bool raidkon_exec_argv_has_execute_target(zval *argv)
@@ -1064,8 +1059,13 @@ static bool raidkon_exec_host_has_virtual_fs_mount(void)
 	zval handler;
 	zend_string *mount;
 	bool virtual_mount = 0;
+	const char *primary = raidkon_mount_registry_primary();
 
-	mount = zend_string_init(RAIDKON_EXEC_PACK_MOUNT, sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1, 0);
+	if (!primary) {
+		return 0;
+	}
+
+	mount = zend_string_init(primary, strlen(primary), 0);
 	raidkon_fs_handler_resolve_present(mount, &handler);
 	if (Z_TYPE(handler) != IS_UNDEF) {
 		virtual_mount = !raidkon_fs_handler_is_native_zval(&handler);
@@ -1476,7 +1476,7 @@ static bool raidkon_exec_rewrite_php_dash_f_proc_argv(zval *argv, zend_string *l
 static bool raidkon_exec_mount_relative_script_zval(zval *script_zv, zval *rel_out)
 {
 	zval substr_args[2], ltrim_args[2], substr_res, ltrim_res;
-	size_t mount_len = sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1;
+	size_t mount_len = raidkon_mount_registry_primary_len();
 
 	if (!script_zv || Z_TYPE_P(script_zv) != IS_STRING
 		|| !raidkon_exec_path_under_mount(Z_STR_P(script_zv))
@@ -1640,7 +1640,12 @@ static bool raidkon_exec_rewrite_mount_proc_argv(zval *argv)
 {
 	zval *script_zv;
 	zend_string *launcher = NULL;
-	size_t mount_len = sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1;
+	size_t mount_len = raidkon_mount_registry_primary_len();
+	const char *mount = raidkon_mount_registry_primary();
+
+	if (!mount || mount_len == 0) {
+		return 0;
+	}
 
 	if (Z_TYPE_P(argv) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL_P(argv)) < 2) {
 		return 0;
@@ -1649,7 +1654,7 @@ static bool raidkon_exec_rewrite_mount_proc_argv(zval *argv)
 	script_zv = zend_hash_index_find(Z_ARRVAL_P(argv), 1);
 	if (!script_zv || Z_TYPE_P(script_zv) != IS_STRING
 		|| ZSTR_LEN(Z_STR_P(script_zv)) <= mount_len + 1
-		|| memcmp(ZSTR_VAL(Z_STR_P(script_zv)), RAIDKON_EXEC_PACK_MOUNT, mount_len) != 0
+		|| memcmp(ZSTR_VAL(Z_STR_P(script_zv)), mount, mount_len) != 0
 		|| ZSTR_VAL(Z_STR_P(script_zv))[mount_len] != '/'
 	) {
 		launcher = raidkon_exec_resolve_runner_launcher();
@@ -1692,18 +1697,7 @@ static bool raidkon_exec_rewrite_mount_proc_argv(zval *argv)
 
 static bool raidkon_exec_cwd_under_pack_mount(zval *cwd)
 {
-	if (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0) {
-		return 0;
-	}
-
-	{
-		size_t mount_len = sizeof(RAIDKON_EXEC_PACK_MOUNT) - 1;
-		zend_string *path = Z_STR_P(cwd);
-
-		return ZSTR_LEN(path) >= mount_len
-			&& memcmp(ZSTR_VAL(path), RAIDKON_EXEC_PACK_MOUNT, mount_len) == 0
-			&& (ZSTR_LEN(path) == mount_len || ZSTR_VAL(path)[mount_len] == '/');
-	}
+	return raidkon_mount_cwd_under_primary(cwd);
 }
 
 static zval *raidkon_exec_proc_open_effective_cwd(zval *cwd, zval *cwd_buf)

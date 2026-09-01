@@ -11,6 +11,7 @@
 #include "internal.h"
 #include "api.h"
 #include "native.h"
+#include "mount_registry.h"
 
 typedef struct {
 	bool recursive;
@@ -595,6 +596,48 @@ PHP_FUNCTION(raidkon_unified_fs_handler_iter_next)
 	iter->index++;
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_fs_mount_registry_set_primary, 0, 1, IS_VOID, 0)
+	ZEND_ARG_TYPE_INFO(0, path, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_fs_mount_registry_clear_primary, 0, 0, IS_VOID, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_fs_mount_registry_get_primary, 0, 0, IS_STRING, 1)
+ZEND_END_ARG_INFO()
+
+PHP_FUNCTION(raidkon_unified_fs_mount_registry_set_primary)
+{
+	zend_string *path;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(path)
+	ZEND_PARSE_PARAMETERS_END();
+
+	raidkon_mount_registry_set_primary(ZSTR_VAL(path));
+}
+
+PHP_FUNCTION(raidkon_unified_fs_mount_registry_clear_primary)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	raidkon_mount_registry_clear_primary();
+}
+
+PHP_FUNCTION(raidkon_unified_fs_mount_registry_get_primary)
+{
+	const char *primary;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	primary = raidkon_mount_registry_primary();
+	if (primary == NULL || primary[0] == '\0') {
+		RETURN_NULL();
+	}
+
+	RETURN_STRING(primary);
+}
+
 static const zend_function_entry raidkon_fs_binding_functions[] = {
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\alias", register, zif_raidkon_unified_fs_alias_register, arginfo_raidkon_unified_fs_alias_register)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\alias", unregister, zif_raidkon_unified_fs_alias_unregister, arginfo_raidkon_unified_fs_alias_unregister)
@@ -616,6 +659,9 @@ static const zend_function_entry raidkon_fs_binding_functions[] = {
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\registry", list, zif_raidkon_unified_fs_handler_list, arginfo_raidkon_unified_fs_handler_list)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\registry", resolve, zif_raidkon_unified_fs_handler_resolve, arginfo_raidkon_unified_fs_handler_resolve)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\registry", native, zif_raidkon_unified_fs_handler_native, arginfo_raidkon_unified_fs_handler_native)
+	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\mount\\registry", setPrimary, zif_raidkon_unified_fs_mount_registry_set_primary, arginfo_raidkon_unified_fs_mount_registry_set_primary)
+	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\mount\\registry", clearPrimary, zif_raidkon_unified_fs_mount_registry_clear_primary, arginfo_raidkon_unified_fs_mount_registry_clear_primary)
+	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\mount\\registry", getPrimary, zif_raidkon_unified_fs_mount_registry_get_primary, arginfo_raidkon_unified_fs_mount_registry_get_primary)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\native\\iterator", create, zif_raidkon_unified_fs_handler_iter_create, arginfo_raidkon_unified_fs_handler_iter_create)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\native\\iterator", release, zif_raidkon_unified_fs_handler_iter_release, arginfo_raidkon_unified_fs_handler_iter_release)
 	ZEND_NS_NAMED_FE("raidkon\\unified\\fs\\handler\\native\\iterator", valid, zif_raidkon_unified_fs_handler_iter_valid, arginfo_raidkon_unified_fs_handler_iter_valid)

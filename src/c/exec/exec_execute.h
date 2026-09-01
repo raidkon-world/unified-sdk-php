@@ -11,7 +11,7 @@ void raidkon_unified_exec_execute_minit(void);
 void raidkon_unified_exec_execute_rshutdown(void);
 void raidkon_unified_exec_execute_mshutdown(void);
 
-/* proc_open mount argv: [PHP, /container/app/…] → [PHP, launcher, --subprocess-entry, rel…] */
+/* proc_open mount argv: [PHP, <mount>/…] → [PHP, launcher, --subprocess-entry, rel…] */
 zend_bool raidkon_exec_rewrite_mount_spec_argv(zval *argv);
 
 #endif

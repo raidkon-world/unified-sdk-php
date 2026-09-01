@@ -12,6 +12,7 @@
 #include "../extension_globals.h"
 #include "api.h"
 #include "fs_ini.h"
+#include "mount_registry.h"
 
 ZEND_EXTERN_MODULE_GLOBALS(raidkon_unified)
 
@@ -78,7 +79,14 @@ void raidkon_unified_fs_apply_chdir_ini(void)
 	if (getenv("EMBED_UFSR_PATH") != NULL && getenv("EMBED_UFSR_PATH")[0] != '\0') {
 		return;
 	}
-	mount = zend_string_init("/container/app", sizeof("/container/app") - 1, 0);
+	{
+		const char *primary = raidkon_mount_registry_primary();
+
+		if (primary == NULL || primary[0] == '\0') {
+			return;
+		}
+		mount = zend_string_init(primary, strlen(primary), 0);
+	}
 	raidkon_fs_handler_resolve_present(mount, &handler);
 	if (Z_TYPE(handler) == IS_UNDEF) {
 		zend_string_release(mount);

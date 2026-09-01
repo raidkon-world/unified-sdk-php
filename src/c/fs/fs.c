@@ -9,6 +9,7 @@
 #include "php.h"
 #include "fs.h"
 #include "fs_ini.h"
+#include "mount_registry.h"
 #include "internal.h"
 #include "api.h"
 #include "invoke_meta.h"
@@ -19,6 +20,7 @@ void raidkon_unified_fs_minit(int module_number, int module_type)
 {
 	raidkon_unified_fs_php_ini(module_number, module_type);
 	raidkon_fs_alias_minit();
+	raidkon_mount_registry_minit();
 	raidkon_fs_registry_minit();
 	raidkon_ufsr_minit();
 	raidkon_ufsr_attach_fs_interface();
@@ -34,6 +36,7 @@ void raidkon_unified_fs_mshutdown(int module_number, int module_type)
 {
 	raidkon_ufsr_mshutdown();
 	raidkon_unified_file_write_policy_mshutdown();
+	raidkon_mount_registry_mshutdown();
 	raidkon_fs_registry_mshutdown();
 	raidkon_fs_native_mshutdown();
 	raidkon_fs_alias_mshutdown();
@@ -47,6 +50,7 @@ void raidkon_unified_fs_rshutdown(void)
 void raidkon_unified_fs_post_deactivate(void)
 {
 	/* registry/alias/native — после zend_destroy_executor (см. post_deactivate_func). */
+	raidkon_mount_registry_rshutdown();
 	raidkon_fs_registry_rshutdown();
 	raidkon_fs_native_rshutdown();
 	raidkon_fs_alias_rshutdown();
