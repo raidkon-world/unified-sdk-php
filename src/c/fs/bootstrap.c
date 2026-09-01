@@ -91,16 +91,8 @@ bool raidkon_unified_fs_bootstrap_spl(
 			prefix, modules_loaded, inc_path, inc_path_size, layer_fs_core)) {
 			return 0;
 		}
-	} else if (!raidkon_unified_bootstrap_symbol_exists("raidkon\\unified\\fs\\mountregistry", 0)) {
-		static const raidkon_unified_fs_bootstrap_module layer_mount_registry[] = {
-			{"fs/MountRegistry.inc", "raidkon\\unified\\fs\\mountregistry", 0},
-			{NULL, NULL, 0},
-		};
-
-		if (!raidkon_unified_fs_bootstrap_compile_list(
-			prefix, modules_loaded, inc_path, inc_path_size, layer_mount_registry)) {
-			return 0;
-		}
+	} else if (!raidkon_unified_fs_bootstrap_mount_registry(prefix, modules_loaded, inc_path, inc_path_size)) {
+		return 0;
 	}
 
 	if (!raidkon_unified_fs_bootstrap_compile_list(
@@ -109,4 +101,24 @@ bool raidkon_unified_fs_bootstrap_spl(
 	}
 
 	return 1;
+}
+
+bool raidkon_unified_fs_bootstrap_mount_registry(
+	const char *prefix,
+	int *modules_loaded,
+	char *inc_path,
+	size_t inc_path_size
+)
+{
+	static const raidkon_unified_fs_bootstrap_module layer_mount_registry[] = {
+		{"fs/MountRegistry.inc", "raidkon\\unified\\fs\\mountregistry", 0},
+		{NULL, NULL, 0},
+	};
+
+	if (raidkon_unified_bootstrap_symbol_exists("raidkon\\unified\\fs\\mountregistry", 0)) {
+		return 1;
+	}
+
+	return raidkon_unified_fs_bootstrap_compile_list(
+		prefix, modules_loaded, inc_path, inc_path_size, layer_mount_registry);
 }

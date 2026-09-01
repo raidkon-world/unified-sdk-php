@@ -177,6 +177,14 @@ void raidkon_unified_bootstrap_spl_classes(void)
 		"raidkon\\unified\\exec\\executeregistry",
 		sizeof("raidkon\\unified\\exec\\executeregistry") - 1
 	)) {
+		char inc_path[512];
+		int modules_loaded = 0;
+
+		raidkon_unified_resolve_extension_dir();
+		if (raidkon_unified_extension_dir[0] != '\0') {
+			raidkon_unified_fs_bootstrap_mount_registry(
+				raidkon_unified_extension_dir, &modules_loaded, inc_path, sizeof(inc_path));
+		}
 		raidkon_unified_spl_bootstrapped = 1;
 		return;
 	}
