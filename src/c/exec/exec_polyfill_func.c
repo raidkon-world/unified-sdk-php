@@ -3312,146 +3312,72 @@ proc_open_execute_registry:
 	ZVAL_UNDEF(&resource_ret);
 }
 
-static bool raidkon_exec_popen_via_unified(zval *command, zval *mode, zval *return_value)
+static bool raidkon_exec_popen_via_shell_proc(zval *command, zval *mode, zval *return_value)
 {
-	zend_object *spec, *option, *response, *process, *direct_mode;
-	zval argv, run_args[2], opt_zv, response_ret, process_ret, pipes_ret, stream_ret, resource_ret, reg_args[2];
-	zend_bool read_mode;
+	static zend_class_entry *embed_executer_ce = NULL;
+	zval args[2], ret, *stream_zv, *process_zv, resource_ret, reg_args[2];
 
 	if (Z_TYPE_P(command) != IS_STRING || Z_STRLEN_P(command) == 0
 		|| Z_TYPE_P(mode) != IS_STRING || Z_STRLEN_P(mode) == 0
 	) {
 		return 0;
 	}
-	read_mode = zend_string_equals_literal(Z_STR_P(mode), "r");
-	if (!read_mode && !zend_string_equals_literal(Z_STR_P(mode), "w")) {
-		return 0;
-	}
-
-	array_init(&argv);
-	add_next_index_str(&argv, zend_string_init("/bin/sh", sizeof("/bin/sh") - 1, 0));
-	add_next_index_str(&argv, zend_string_init("-c", sizeof("-c") - 1, 0));
-	Z_ADDREF_P(command);
-	add_next_index_zval(&argv, command);
-
-	spec = raidkon_exec_spec_from_argv(&argv);
-	zval_ptr_dtor(&argv);
-	if (!spec) {
-		return 0;
-	}
-
-	direct_mode = raidkon_exec_enum_case_long(raidkon_unified_exec_mode_ce, 2);
-	if (!direct_mode) {
-		OBJ_RELEASE(spec);
-		return 0;
-	}
-
-	{
-		zval args[13];
-
-		ZVAL_OBJ(&args[0], direct_mode);
-		ZVAL_FALSE(&args[1]);
-		ZVAL_FALSE(&args[2]);
-		ZVAL_BOOL(&args[3], read_mode);
-		ZVAL_FALSE(&args[4]);
-		ZVAL_TRUE(&args[5]);
-		ZVAL_BOOL(&args[6], !read_mode);
-		ZVAL_FALSE(&args[7]);
-		ZVAL_FALSE(&args[8]);
-		ZVAL_NULL(&args[9]);
-		ZVAL_NULL(&args[10]);
-		ZVAL_NULL(&args[11]);
-		ZVAL_NULL(&args[12]);
-		object_init_ex(&opt_zv, raidkon_unified_exec_option_ce);
-		if (raidkon_unified_exec_option_ce->constructor) {
-			zend_call_known_function(
-				raidkon_unified_exec_option_ce->constructor,
-				Z_OBJ(opt_zv),
-				raidkon_unified_exec_option_ce,
-				NULL,
-				13,
-				args,
-				NULL
-			);
-		}
-		for (int i = 0; i < 13; i++) {
-			zval_ptr_dtor(&args[i]);
-		}
-		if (EG(exception)) {
-			zval_ptr_dtor(&opt_zv);
-			OBJ_RELEASE(spec);
-			return 0;
-		}
-		option = Z_OBJ(opt_zv);
-	}
-
-	raidkon_exec_begin_embed_proc_epoch();
-
-	ZVAL_OBJ_COPY(&run_args[0], spec);
-	ZVAL_OBJ_COPY(&run_args[1], option);
-	OBJ_RELEASE(spec);
-	if (raidkon_exec_call_static(raidkon_unified_exec_execute_ce, "run", run_args, 2, &response_ret) != SUCCESS
-		|| Z_TYPE(response_ret) != IS_OBJECT
+	if (!zend_string_equals_literal(Z_STR_P(mode), "r")
+		&& !zend_string_equals_literal(Z_STR_P(mode), "w")
 	) {
-		zval_ptr_dtor(&run_args[0]);
-		zval_ptr_dtor(&run_args[1]);
-		zval_ptr_dtor(&opt_zv);
 		return 0;
 	}
-	zval_ptr_dtor(&run_args[0]);
-	zval_ptr_dtor(&run_args[1]);
-	zval_ptr_dtor(&opt_zv);
 
-	response = Z_OBJ(response_ret);
-	{
-		zval has_ctrl;
+	if (!embed_executer_ce) {
+		embed_executer_ce = raidkon_exec_lookup_class("zetep\\codeguard_binary\\EmbedExecuter");
+	}
+	if (!embed_executer_ce) {
+		return 0;
+	}
 
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&response->ce->function_table, "hasProcessControl", sizeof("hasProcessControl") - 1),
-			response, response->ce, &has_ctrl, 0, NULL, NULL
-		);
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&response->ce->function_table, "getProcess", sizeof("getProcess") - 1),
-			response, response->ce, &process_ret, 0, NULL, NULL
-		);
-		if (Z_TYPE(has_ctrl) != IS_TRUE || Z_TYPE(process_ret) != IS_OBJECT) {
-			zval_ptr_dtor(&has_ctrl);
-			zval_ptr_dtor(&process_ret);
-			zval_ptr_dtor(&response_ret);
-			return 0;
+	ZVAL_COPY(&args[0], command);
+	ZVAL_COPY(&args[1], mode);
+	if (raidkon_exec_call_static(embed_executer_ce, "startShellPopen", args, 2, &ret) != SUCCESS
+		|| Z_TYPE(ret) != IS_ARRAY
+	) {
+		zval_ptr_dtor(&args[0]);
+		zval_ptr_dtor(&args[1]);
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
 		}
-		zval_ptr_dtor(&has_ctrl);
+		return 0;
+	}
+	zval_ptr_dtor(&args[0]);
+	zval_ptr_dtor(&args[1]);
+
+	stream_zv = zend_hash_index_find(Z_ARRVAL(ret), 0);
+	process_zv = zend_hash_index_find(Z_ARRVAL(ret), 1);
+	if (!stream_zv || !process_zv || Z_TYPE_P(stream_zv) != IS_OBJECT
+		|| Z_TYPE_P(process_zv) != IS_OBJECT
+	) {
+		zval_ptr_dtor(&ret);
+		return 0;
 	}
 
-	process = Z_OBJ(process_ret);
-	zend_call_known_function(
-		zend_hash_str_find_ptr(&process->ce->function_table, "getPipes", sizeof("getPipes") - 1),
-		process, process->ce, &pipes_ret, 0, NULL, NULL
-	);
-	if (Z_TYPE(pipes_ret) == IS_OBJECT) {
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&Z_OBJCE(pipes_ret)->function_table, "getPrimaryStream", sizeof("getPrimaryStream") - 1),
-			Z_OBJ(pipes_ret), Z_OBJCE(pipes_ret), &stream_ret, 0, NULL, NULL
-		);
+	/* Full epoch drain is unsafe during php_bridge_eval; reset stream_select only. */
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_exec_reset_embed_epoch_state();
 	} else {
-		ZVAL_NULL(&stream_ret);
+		raidkon_exec_begin_embed_proc_epoch();
 	}
-	zval_ptr_dtor(&pipes_ret);
 
-	raidkon_exec_stream_to_resource(&stream_ret, &resource_ret);
-	zval_ptr_dtor(&stream_ret);
+	raidkon_exec_stream_to_resource(stream_zv, &resource_ret);
 	if (Z_TYPE(resource_ret) != IS_RESOURCE) {
-		zval_ptr_dtor(&process_ret);
-		zval_ptr_dtor(&response_ret);
+		zval_ptr_dtor(&ret);
 		return 0;
 	}
 
 	ZVAL_COPY(&reg_args[0], &resource_ret);
-	ZVAL_OBJ(&reg_args[1], process);
+	ZVAL_COPY(&reg_args[1], process_zv);
 	raidkon_exec_call_static(raidkon_unified_exec_popen_registry_ce, "register", reg_args, 2, NULL);
 	zval_ptr_dtor(&reg_args[0]);
-	zval_ptr_dtor(&process_ret);
-	zval_ptr_dtor(&response_ret);
+	zval_ptr_dtor(&reg_args[1]);
+	zval_ptr_dtor(&ret);
 	RETVAL_COPY_VALUE(&resource_ret);
 	ZVAL_UNDEF(&resource_ret);
 
@@ -3498,7 +3424,14 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_popen)
 		return;
 	}
 
-	if (!raidkon_exec_popen_via_unified(command, mode, return_value)) {
+	/* shell.proc.start + bridge pump during php_bridge_eval corrupts Zend heap; native OS popen is safe. */
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_exec_reset_embed_epoch_state();
+		raidkon_exec_popen_native_fallback(command, mode, return_value);
+		return;
+	}
+
+	if (!raidkon_exec_popen_via_shell_proc(command, mode, return_value)) {
 		raidkon_exec_popen_native_fallback(command, mode, return_value);
 	}
 }
