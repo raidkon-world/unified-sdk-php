@@ -1139,7 +1139,9 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 			zend_string_release(launcher);
 		}
 	}
-	if (!need_stub_prepend && !need_pcov_off && !need_deprecation_off && !need_fs_chdir_off) {
+	if (!need_stub_prepend && !need_pcov_off && !need_deprecation_off && !need_fs_chdir_off
+		&& !need_display_errors
+	) {
 		return 0;
 	}
 	num = zend_hash_num_elements(Z_ARRVAL_P(argv));
@@ -1150,46 +1152,6 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 	array_init(&new_argv);
 	zv = zend_hash_index_find(Z_ARRVAL_P(argv), 0);
 	if (zv) {
-		ZVAL_COPY(&z_copy, zv);
-		zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
-	}
-	for (idx = 1; idx < num; idx++) {
-		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
-		if (!zv) {
-			continue;
-		}
-		if (need_pcov_off
-			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "pcov.enabled")
-		) {
-			idx++;
-			continue;
-		}
-		if (need_deprecation_off
-			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "error_reporting")
-		) {
-			idx++;
-			continue;
-		}
-		if (need_display_errors
-			&& (raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_errors")
-				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_startup_errors")
-				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "log_errors"))
-		) {
-			idx++;
-			continue;
-		}
-		if (need_fs_chdir_off
-			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "fs.chdir")
-		) {
-			idx++;
-			continue;
-		}
-		if (need_stub_prepend
-			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "auto_prepend_file")
-		) {
-			idx++;
-			continue;
-		}
 		ZVAL_COPY(&z_copy, zv);
 		zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
 	}
@@ -1240,6 +1202,46 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_prepend_flag);
 			zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_prepend_val);
 		}
+	}
+	for (idx = 1; idx < num; idx++) {
+		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
+		if (!zv) {
+			continue;
+		}
+		if (need_pcov_off
+			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "pcov.enabled")
+		) {
+			idx++;
+			continue;
+		}
+		if (need_deprecation_off
+			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "error_reporting")
+		) {
+			idx++;
+			continue;
+		}
+		if (need_display_errors
+			&& (raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_errors")
+				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "display_startup_errors")
+				|| raidkon_exec_argv_index_is_d_ini_name(argv, idx, "log_errors"))
+		) {
+			idx++;
+			continue;
+		}
+		if (need_fs_chdir_off
+			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "fs.chdir")
+		) {
+			idx++;
+			continue;
+		}
+		if (need_stub_prepend
+			&& raidkon_exec_argv_index_is_d_ini_name(argv, idx, "auto_prepend_file")
+		) {
+			idx++;
+			continue;
+		}
+		ZVAL_COPY(&z_copy, zv);
+		zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
 	}
 	zval_ptr_dtor(argv);
 	ZVAL_COPY_VALUE(argv, &new_argv);
