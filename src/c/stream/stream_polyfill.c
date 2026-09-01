@@ -29,6 +29,7 @@ extern void rcg_embed_stream_select_force_reset(void) __attribute__((weak));
 static bool raidkon_stream_watch_has_unified_io(zval *read, zval *write, zval *except);
 static bool raidkon_stream_watch_all_native(zval *read, zval *write, zval *except);
 static bool raidkon_stream_has_watch_streams(zval *read, zval *write, zval *except);
+static double raidkon_stream_now_seconds(void);
 
 zend_class_entry *raidkon_unified_resource_stream_ce;
 zend_class_entry *raidkon_unified_proxy_native_stream_ce;
