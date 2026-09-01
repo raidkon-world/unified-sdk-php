@@ -2242,13 +2242,27 @@ static bool raidkon_stream_select_value_error_empty_arrays(void)
 	return strstr(Z_STRVAL_P(message), "No stream arrays were passed") != NULL;
 }
 
-static void raidkon_stream_select_retry_delay(void)
+static void raidkon_stream_select_retry_wait(zend_long sec, zend_long usec)
 {
-	zval usleep_args[1], usleep_ret;
+	int timeout_ms;
 
-	ZVAL_LONG(&usleep_args[0], 1000);
-	raidkon_stream_call_php("usleep", &usleep_ret, 1, usleep_args);
-	zval_ptr_dtor(&usleep_ret);
+	if (sec == 0 && usec == 0) {
+		return;
+	}
+
+	timeout_ms = (int) (sec * 1000 + usec / 1000);
+	if (timeout_ms <= 0 && (sec > 0 || usec > 0)) {
+		timeout_ms = 1;
+	}
+
+	for (;;) {
+		if (poll(NULL, 0, timeout_ms) >= 0) {
+			return;
+		}
+		if (errno != EINTR) {
+			return;
+		}
+	}
 }
 
 static php_stream *raidkon_stream_from_zval(zval *zv)
@@ -2662,9 +2676,21 @@ static zend_result raidkon_stream_select_embed_unified(
 	nfds += raidkon_stream_select_collect_poll(except, 0, 0, 1, pfds + nfds, watches + nfds, 96 - nfds);
 
 	if (nfds == 0) {
-		/* Handler-only watches: no internal poll fds — outer loop retries until deadline. */
+		/* Handler-only watches: block until timeout, then re-check readiness. */
 		if (sec > 0 || usec > 0) {
-			ZVAL_LONG(return_value, 0);
+			for (;;) {
+				if (poll(NULL, 0, timeout_ms) >= 0) {
+					break;
+				}
+				if (errno != EINTR) {
+					break;
+				}
+			}
+			raidkon_stream_select_sync_watch_arrays(read, write, except);
+			ready_count = raidkon_stream_select_filter_ready(read, 1, 0, 0, 1);
+			ready_count += raidkon_stream_select_filter_ready(write, 0, 1, 0, 1);
+			ready_count += raidkon_stream_select_filter_ready(except, 0, 0, 1, 1);
+			ZVAL_LONG(return_value, ready_count);
 			return SUCCESS;
 		}
 		raidkon_stream_select_clear_array(read);
@@ -2919,7 +2945,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				RETURN_LONG(0);
 			}
 			if (raidkon_stream_has_watch_streams(read, write, except)) {
-				raidkon_stream_select_retry_delay();
+				raidkon_stream_select_retry_wait(sec, usec);
 				zval_ptr_dtor(&err_before);
 				zval_ptr_dtor(&r);
 				zval_ptr_dtor(&w);
@@ -2998,8 +3024,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				}
 
 				if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) == 0
-					&& raidkon_stream_has_watch_streams(read, write, except)) {
-					raidkon_stream_select_retry_delay();
+					&& raidkon_stream_has_watch_streams(read, write, except)
+					&& sec == 0 && usec == 0) {
+					raidkon_stream_select_retry_wait(0, 1000);
 					zval_ptr_dtor(&err_before);
 					zval_ptr_dtor(&ret);
 					zval_ptr_dtor(&r);
@@ -3120,7 +3147,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				}
 				RETURN_LONG(0);
 			}
-			raidkon_stream_select_retry_delay();
+			raidkon_stream_select_retry_wait(sec, usec);
 			zval_ptr_dtor(&err_before);
 			zval_ptr_dtor(&err_after);
 			zval_ptr_dtor(&ret);

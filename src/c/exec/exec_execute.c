@@ -20,6 +20,9 @@
 
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <poll.h>
 #include <unistd.h>
 
 #define RAIDKON_EXEC_PACK_MOUNT "/container/app"
@@ -157,21 +160,77 @@ static zend_string *raidkon_exec_build_shell(zend_object *spec, zend_object *opt
 	return zend_string_copy(Z_STR_P(shell));
 }
 
+static bool raidkon_exec_status_running(zval *status_arr)
+{
+	zval *running_zv;
+
+	if (!status_arr || Z_TYPE_P(status_arr) != IS_ARRAY) {
+		return 0;
+	}
+
+	running_zv = zend_hash_str_find(Z_ARRVAL_P(status_arr), "running", sizeof("running") - 1);
+	return running_zv && Z_TYPE_P(running_zv) == IS_TRUE;
+}
+
+static zend_long raidkon_exec_status_pid(zval *status_arr)
+{
+	zval *pid_zv;
+
+	if (!status_arr || Z_TYPE_P(status_arr) != IS_ARRAY) {
+		return -1;
+	}
+
+	pid_zv = zend_hash_str_find(Z_ARRVAL_P(status_arr), "pid", sizeof("pid") - 1);
+	if (!pid_zv || Z_TYPE_P(pid_zv) != IS_LONG) {
+		return -1;
+	}
+
+	return Z_LVAL_P(pid_zv);
+}
+
 static void raidkon_exec_wait_process(zend_object *process, zend_long timeout)
 {
 	double deadline = raidkon_exec_now_seconds() + (double) timeout;
-	zval running;
+	zval *handle, status_ret;
+	zend_long pid;
+
+	handle = raidkon_exec_read_property(process, "handle");
+	if (!handle || Z_TYPE_P(handle) != IS_OBJECT) {
+		return;
+	}
+
+	zend_call_known_function(
+		zend_hash_str_find_ptr(&Z_OBJCE_P(handle)->function_table, "procGetStatus", sizeof("procGetStatus") - 1),
+		Z_OBJ_P(handle),
+		Z_OBJCE_P(handle),
+		&status_ret,
+		0,
+		NULL,
+		NULL
+	);
+	if (EG(exception)) {
+		zval_ptr_dtor(&status_ret);
+		return;
+	}
+
+	if (!raidkon_exec_status_running(&status_ret)) {
+		zval_ptr_dtor(&status_ret);
+		return;
+	}
+
+	pid = raidkon_exec_status_pid(&status_ret);
+	zval_ptr_dtor(&status_ret);
+	if (pid <= 0) {
+		return;
+	}
 
 	while (1) {
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&process->ce->function_table, "isRunning", sizeof("isRunning") - 1),
-			process, process->ce, &running, 0, NULL, NULL
-		);
-		if (EG(exception) || Z_TYPE(running) != IS_TRUE) {
-			zval_ptr_dtor(&running);
+		int wait_status;
+		pid_t waited = waitpid((pid_t) pid, &wait_status, WNOHANG);
+
+		if (waited == (pid_t) pid || (waited < 0 && errno == ECHILD)) {
 			return;
 		}
-		zval_ptr_dtor(&running);
 
 		if (raidkon_exec_now_seconds() >= deadline) {
 			zval sig;
@@ -187,7 +246,27 @@ static void raidkon_exec_wait_process(zend_object *process, zend_long timeout)
 			raidkon_exec_throw(RAIDKON_EXEC_TIMEOUT_EXCEPTION, "process timed out");
 			return;
 		}
-		usleep(10000);
+
+		{
+			double remaining = deadline - raidkon_exec_now_seconds();
+			int timeout_ms;
+
+			if (remaining <= 0.0) {
+				continue;
+			}
+			timeout_ms = (int) (remaining * 1000.0);
+			if (timeout_ms <= 0) {
+				timeout_ms = 1;
+			}
+			for (;;) {
+				if (poll(NULL, 0, timeout_ms) >= 0) {
+					break;
+				}
+				if (errno != EINTR) {
+					break;
+				}
+			}
+		}
 	}
 }
 
