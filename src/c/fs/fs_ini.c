@@ -69,7 +69,7 @@ void raidkon_unified_fs_apply_chdir_ini(void)
 	if (path == NULL || path[0] == '\0') {
 		return;
 	}
-	/* UFSR launcher/subprocess: run.php or subprocess-bootstrap chdirs after mount. */
+	/* UFSR launcher/subprocess: run.php chdirs after mount. */
 	if (getenv("RAIDKON_CODEGUARD_RUNNER_DIR") != NULL
 		&& getenv("RAIDKON_CODEGUARD_RUNNER_DIR")[0] != '\0'
 	) {

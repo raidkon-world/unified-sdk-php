@@ -314,31 +314,6 @@ static bool raidkon_exec_descriptor_spec_has_stdin_pipe(zval *descriptor_spec)
 		&& zend_string_equals_literal(Z_STR_P(type_zv), "pipe");
 }
 
-static void raidkon_exec_proc_open_discard_stderr(zval *descriptor_spec)
-{
-	zval *stderr_spec, *type_zv, new_spec, mode_zv;
-
-	if (!descriptor_spec || Z_TYPE_P(descriptor_spec) != IS_ARRAY) {
-		return;
-	}
-	stderr_spec = zend_hash_index_find(Z_ARRVAL_P(descriptor_spec), 2);
-	if (!stderr_spec || Z_TYPE_P(stderr_spec) != IS_ARRAY) {
-		return;
-	}
-	type_zv = zend_hash_index_find(Z_ARRVAL_P(stderr_spec), 0);
-	if (!type_zv || Z_TYPE_P(type_zv) != IS_STRING
-		|| !zend_string_equals_literal(Z_STR_P(type_zv), "pipe")
-	) {
-		return;
-	}
-
-	array_init(&new_spec);
-	add_next_index_str(&new_spec, zend_string_init("file", sizeof("file") - 1, 0));
-	add_next_index_str(&new_spec, zend_string_init("/dev/null", sizeof("/dev/null") - 1, 0));
-	add_next_index_str(&new_spec, zend_string_init("w", sizeof("w") - 1, 0));
-	ZVAL_COPY_VALUE(stderr_spec, &new_spec);
-}
-
 static void raidkon_exec_diag_proc_open_argv(const char *tag, zval *argv, zval *descriptor_spec)
 {
 	const char *diag = getenv("RCG_EMBED_PROC_DIAG");
