@@ -2891,6 +2891,45 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 
 	raidkon_exec_begin_embed_proc_epoch();
 
+	{
+		zval command_work, argv_from_string;
+		zval *effective_command = command;
+		bool need_dtor = 0;
+
+		if (Z_TYPE_P(command) == IS_ARRAY
+			&& raidkon_exec_proc_open_should_quiet_stdin_job(command, descriptor_spec)
+		) {
+			ZVAL_COPY(&command_work, command);
+			if (raidkon_exec_inject_proc_quiet_ini(&command_work)) {
+				(void) 0;
+			}
+			effective_command = &command_work;
+			need_dtor = 1;
+		} else if (Z_TYPE_P(command) == IS_STRING
+			&& !raidkon_exec_command_string_needs_shell(Z_STR_P(command))
+			&& raidkon_exec_tokenize_command_string(Z_STR_P(command), &argv_from_string)
+			&& raidkon_exec_proc_open_should_quiet_stdin_job(&argv_from_string, descriptor_spec)
+		) {
+			if (raidkon_exec_inject_proc_quiet_ini(&argv_from_string)) {
+				(void) 0;
+			}
+			effective_command = &argv_from_string;
+			need_dtor = 1;
+		}
+		if (need_dtor) {
+			if (!raidkon_exec_is_embed_host()
+				|| raidkon_exec_argv_uses_stdin_runner_script(effective_command)
+			) {
+				raidkon_exec_proc_open_native_fallback(
+					effective_command, descriptor_spec, pipes, cwd, env, options, return_value
+				);
+				zval_ptr_dtor(effective_command);
+				return;
+			}
+			zval_ptr_dtor(effective_command);
+		}
+	}
+
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 		fprintf(stderr, "[embed] polyfill_proc_open enter\n");
 		if (Z_TYPE_P(command) == IS_STRING) {

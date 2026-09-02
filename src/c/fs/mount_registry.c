@@ -48,15 +48,17 @@ void raidkon_mount_registry_minit(void)
 
 void raidkon_mount_registry_mshutdown(void)
 {
-	if (raidkon_mount_registry_explicit) {
-		efree(raidkon_mount_registry_explicit);
-		raidkon_mount_registry_explicit = NULL;
-	}
+	/* explicit is request-scoped (emalloc); freed in post_deactivate rshutdown. */
+	raidkon_mount_registry_explicit = NULL;
 	raidkon_mount_registry_drop_cache();
 }
 
 void raidkon_mount_registry_rshutdown(void)
 {
+	if (raidkon_mount_registry_explicit) {
+		efree(raidkon_mount_registry_explicit);
+		raidkon_mount_registry_explicit = NULL;
+	}
 	raidkon_mount_registry_drop_cache();
 }
 
