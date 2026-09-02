@@ -609,6 +609,7 @@ static void raidkon_exec_mark_stdin_bridge_env(zval *env)
 	if (env && Z_TYPE_P(env) == IS_ARRAY) {
 		add_assoc_string(env, "RCG_EMBED_STDIN_BRIDGE", "1");
 	}
+	setenv("RCG_EMBED_STDIN_BRIDGE", "1", 1);
 }
 
 static bool raidkon_exec_is_embed_host(void)
@@ -2880,12 +2881,14 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		if (rewritten) {
 			raidkon_exec_mount_subprocess_env(env, &env_buf);
 			effective_env = &env_buf;
-			if (raidkon_exec_argv_is_stdin_subprocess_entry(&command_copy)) {
+			if (raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
 				raidkon_exec_mark_stdin_bridge_env(effective_env);
 			}
 		}
 		if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&command_copy)) {
 			/* fall through to ExecuteRegistry — never spawn native PHP without rewrite. */
+		} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
+			/* stdin jobs need Execute::run (RunnerExecuter inject). */
 		} else if (raidkon_exec_proc_open_direct_argv_native(&command_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value) == SUCCESS) {
 			if (effective_env == &env_buf) {
 				zval_ptr_dtor(&env_buf);
@@ -2903,22 +2906,24 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			return;
 		}
 		if (rewritten) {
-			raidkon_exec_proc_open_native_fallback(&command_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value);
-			if (Z_TYPE_P(return_value) == IS_RESOURCE || Z_TYPE_P(return_value) == IS_OBJECT) {
-				if (effective_env == &env_buf) {
-					zval_ptr_dtor(&env_buf);
+			if (!raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
+				raidkon_exec_proc_open_native_fallback(&command_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value);
+				if (Z_TYPE_P(return_value) == IS_RESOURCE || Z_TYPE_P(return_value) == IS_OBJECT) {
+					if (effective_env == &env_buf) {
+						zval_ptr_dtor(&env_buf);
+					}
+					if (effective_cwd == &cwd_buf) {
+						zval_ptr_dtor(&cwd_buf);
+					}
+					zval_ptr_dtor(&command_copy);
+					if (command_argv) {
+						zval_ptr_dtor(&argv_from_string);
+					}
+					if (spec) {
+						OBJ_RELEASE(spec);
+					}
+					return;
 				}
-				if (effective_cwd == &cwd_buf) {
-					zval_ptr_dtor(&cwd_buf);
-				}
-				zval_ptr_dtor(&command_copy);
-				if (command_argv) {
-					zval_ptr_dtor(&argv_from_string);
-				}
-				if (spec) {
-					OBJ_RELEASE(spec);
-				}
-				return;
 			}
 			if (!spec) {
 				spec = raidkon_exec_spec_from_argv(&command_copy);
@@ -3029,11 +3034,13 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			if (rewritten) {
 				raidkon_exec_mount_subprocess_env(env, &env_buf);
 				effective_env = &env_buf;
-				if (raidkon_exec_argv_is_stdin_subprocess_entry(&argv_copy)) {
+				if (raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
 					raidkon_exec_mark_stdin_bridge_env(effective_env);
 				}
 			}
 			if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&argv_copy)) {
+				fallthrough_execute = 1;
+			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
 				fallthrough_execute = 1;
 			} else if (raidkon_exec_proc_open_direct_argv_native(&argv_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value) != SUCCESS) {
 				raidkon_exec_proc_open_native_fallback(
@@ -3095,11 +3102,13 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			if (rewritten) {
 				raidkon_exec_mount_subprocess_env(env, &env_buf);
 				effective_env = &env_buf;
-				if (raidkon_exec_argv_is_stdin_subprocess_entry(&argv_copy)) {
+				if (raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
 					raidkon_exec_mark_stdin_bridge_env(effective_env);
 				}
 			}
 			if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&argv_copy)) {
+				fallthrough_execute = 1;
+			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
 				fallthrough_execute = 1;
 			} else if (raidkon_exec_proc_open_direct_argv_native(&argv_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value) != SUCCESS) {
 				raidkon_exec_proc_open_native_fallback(
