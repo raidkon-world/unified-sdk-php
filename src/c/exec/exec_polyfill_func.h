@@ -13,5 +13,6 @@ bool raidkon_exec_proc_open_should_quiet_stdin_job(zval *argv, zval *descriptor_
 bool raidkon_exec_proc_open_should_quiet_stdin_command(zval *command, zval *descriptor_spec);
 bool raidkon_exec_inject_proc_quiet_ini(zval *argv);
 bool raidkon_exec_tokenize_command_string(zend_string *cmd, zval *argv_out);
+bool raidkon_exec_tokenize_proc_command_string(zend_string *cmd, zval *argv_out);
 
 #endif

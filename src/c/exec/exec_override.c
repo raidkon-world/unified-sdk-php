@@ -118,7 +118,7 @@ static void raidkon_unified_exec_proc_open_apply_quiet_ini(
 	) {
 		zval argv_from_string;
 
-		if (raidkon_exec_tokenize_command_string(Z_STR_P(command_arg), &argv_from_string)
+		if (raidkon_exec_tokenize_proc_command_string(Z_STR_P(command_arg), &argv_from_string)
 			&& raidkon_exec_inject_proc_quiet_ini(&argv_from_string)
 		) {
 			zval_ptr_dtor(command_arg);
