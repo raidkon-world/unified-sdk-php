@@ -1074,6 +1074,104 @@ static bool raidkon_exec_argv_has_short_flag(zval *argv, char flag)
 	return 0;
 }
 
+static bool raidkon_exec_rewrite_quiet_stdin_to_runner_script(zval *argv)
+{
+	zend_string *launcher;
+	const char *dir;
+	size_t dir_len;
+	char runner_path[4096];
+	struct stat st;
+	zval new_argv, z_f, z_runner, z_copy;
+	zend_ulong idx, new_idx = 0;
+	zend_ulong num;
+	zval *zv;
+
+	if (!argv || Z_TYPE_P(argv) != IS_ARRAY) {
+		return 0;
+	}
+	if (raidkon_exec_argv_has_execute_target(argv)) {
+		return 0;
+	}
+	if (!raidkon_exec_argv0_is_php_interpreter(argv, NULL)) {
+		return 0;
+	}
+	launcher = raidkon_exec_resolve_runner_launcher();
+	if (!launcher) {
+		return 0;
+	}
+	dir = ZSTR_VAL(launcher);
+	dir_len = ZSTR_LEN(launcher);
+	while (dir_len > 0 && dir[dir_len - 1] != '/') {
+		dir_len--;
+	}
+	if (dir_len == 0) {
+		zend_string_release(launcher);
+		return 0;
+	}
+	snprintf(runner_path, sizeof(runner_path),
+		"%.*ssubprocess-stdin-runner.php", (int) dir_len, dir);
+	zend_string_release(launcher);
+	if (stat(runner_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+		return 0;
+	}
+
+	num = zend_hash_num_elements(Z_ARRVAL_P(argv));
+	array_init(&new_argv);
+	zv = zend_hash_index_find(Z_ARRVAL_P(argv), 0);
+	if (!zv) {
+		zval_ptr_dtor(&new_argv);
+		return 0;
+	}
+	ZVAL_COPY(&z_copy, zv);
+	zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
+	ZVAL_STRING(&z_f, "-f");
+	ZVAL_STRING(&z_runner, runner_path);
+	zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_f);
+	zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_runner);
+	for (idx = 1; idx < num; idx++) {
+		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
+		if (!zv) {
+			continue;
+		}
+		ZVAL_COPY(&z_copy, zv);
+		zend_hash_index_add_new(Z_ARRVAL(new_argv), new_idx++, &z_copy);
+	}
+	zval_ptr_dtor(argv);
+	ZVAL_COPY_VALUE(argv, &new_argv);
+
+	return 1;
+}
+
+static bool raidkon_exec_argv_uses_stdin_runner_script(zval *argv)
+{
+	zend_ulong num, idx;
+	zval *zv, *script_zv;
+
+	if (!argv || Z_TYPE_P(argv) != IS_ARRAY) {
+		return 0;
+	}
+	num = zend_hash_num_elements(Z_ARRVAL_P(argv));
+	for (idx = 1; idx + 1 < num; idx++) {
+		zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx);
+		if (!zv || Z_TYPE_P(zv) != IS_STRING
+			|| Z_STRLEN_P(zv) != 2
+			|| Z_STRVAL_P(zv)[0] != '-'
+			|| Z_STRVAL_P(zv)[1] != 'f'
+		) {
+			continue;
+		}
+		script_zv = zend_hash_index_find(Z_ARRVAL_P(argv), idx + 1);
+		if (!script_zv || Z_TYPE_P(script_zv) != IS_STRING) {
+			continue;
+		}
+		if (strstr(Z_STRVAL_P(script_zv), "subprocess-stdin-runner.php") != NULL) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 {
 	zval new_argv, z_copy;
@@ -1090,9 +1188,11 @@ bool raidkon_exec_inject_proc_quiet_ini(zval *argv)
 	if (!argv || Z_TYPE_P(argv) != IS_ARRAY) {
 		return 0;
 	}
+	(void) raidkon_exec_rewrite_quiet_stdin_to_runner_script(argv);
 	need_fs_chdir_off = !raidkon_exec_argv_has_d_ini_value(argv, "fs.chdir");
 	need_display_errors = 1;
 	if (!raidkon_exec_argv_has_d_ini_value(argv, "auto_prepend_file")
+		&& !raidkon_exec_argv_uses_stdin_runner_script(argv)
 	) {
 		zend_string *launcher = raidkon_exec_resolve_runner_launcher();
 		const char *dir;
