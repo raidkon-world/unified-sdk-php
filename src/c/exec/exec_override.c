@@ -168,6 +168,14 @@ static void raidkon_unified_exec_manifest_dispatch(
 {
 	uint32_t num_args = ZEND_NUM_ARGS();
 
+	if (strcmp(internal, "proc_open") == 0
+		&& getenv("RCG_EMBED_PROC_DIAG")
+		&& strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+	) {
+		fprintf(stderr, "[embed] proc_open override enter embed_host=%d\n",
+			raidkon_unified_exec_override_is_embed_host());
+	}
+
 	if (num_args >= 1) {
 		zval *arg1 = ZEND_CALL_ARG(execute_data, 1);
 
@@ -199,6 +207,10 @@ static void raidkon_unified_exec_manifest_dispatch(
 		}
 	}
 
+	if (strcmp(internal, "proc_open") == 0) {
+		raidkon_unified_exec_proc_open_apply_quiet_ini(INTERNAL_FUNCTION_PARAM_PASSTHRU, num_args);
+	}
+
 	zval php_args;
 
 	array_init(&php_args);
@@ -209,11 +221,22 @@ static void raidkon_unified_exec_manifest_dispatch(
 	}
 
 	if (raidkon_unified_exec_invoke_meta_forward_args(internal, &php_args, return_value) == FAILURE) {
+		if (strcmp(internal, "proc_open") == 0
+			&& getenv("RCG_EMBED_PROC_DIAG")
+			&& strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+		) {
+			fprintf(stderr, "[embed] invoke_meta_forward proc_open FAILURE\n");
+		}
 		if (orig_handler) {
 			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 		} else {
 			RETURN_FALSE;
 		}
+	} else if (strcmp(internal, "proc_open") == 0
+		&& getenv("RCG_EMBED_PROC_DIAG")
+		&& strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+	) {
+		fprintf(stderr, "[embed] invoke_meta_forward proc_open SUCCESS\n");
 	}
 
 	zval_ptr_dtor(&php_args);
