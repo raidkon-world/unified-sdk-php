@@ -102,6 +102,7 @@ static zend_result raidkon_exec_native_invoke(const char *internal, zval *args, 
 static zend_object *raidkon_exec_resource_stream_of(zval *handle)
 {
 	zval args[1], ret;
+	zend_object *stream;
 
 	if (!raidkon_unified_resource_stream_ce || !raidkon_exec_is_php_stream_handle(handle)) {
 		return NULL;
@@ -116,7 +117,11 @@ static zend_object *raidkon_exec_resource_stream_of(zval *handle)
 	}
 	zval_ptr_dtor(&args[0]);
 
-	return Z_OBJ(ret);
+	stream = Z_OBJ(ret);
+	GC_ADDREF(stream);
+	zval_ptr_dtor(&ret);
+
+	return stream;
 }
 
 static zend_bool raidkon_exec_read_bool_prop(zend_object *obj, const char *name)
@@ -310,17 +315,17 @@ static zend_object *raidkon_exec_pipes_from_native_array(zval *pipes)
 
 	object_init_ex(&pipes_obj, raidkon_unified_exec_process_pipes_ce);
 	if (stdin_obj) {
-		ZVAL_OBJ(&ctor_args[0], stdin_obj);
+		ZVAL_OBJ_COPY(&ctor_args[0], stdin_obj);
 	} else {
 		ZVAL_NULL(&ctor_args[0]);
 	}
 	if (stdout_obj) {
-		ZVAL_OBJ(&ctor_args[1], stdout_obj);
+		ZVAL_OBJ_COPY(&ctor_args[1], stdout_obj);
 	} else {
 		ZVAL_NULL(&ctor_args[1]);
 	}
 	if (stderr_obj) {
-		ZVAL_OBJ(&ctor_args[2], stderr_obj);
+		ZVAL_OBJ_COPY(&ctor_args[2], stderr_obj);
 	} else {
 		ZVAL_NULL(&ctor_args[2]);
 	}
@@ -335,8 +340,26 @@ static zend_object *raidkon_exec_pipes_from_native_array(zval *pipes)
 			NULL
 		);
 	}
+	zval_ptr_dtor(&ctor_args[0]);
+	zval_ptr_dtor(&ctor_args[1]);
+	zval_ptr_dtor(&ctor_args[2]);
 
-	return Z_OBJ(pipes_obj);
+	if (stdin_obj) {
+		OBJ_RELEASE(stdin_obj);
+	}
+	if (stdout_obj) {
+		OBJ_RELEASE(stdout_obj);
+	}
+	if (stderr_obj) {
+		OBJ_RELEASE(stderr_obj);
+	}
+
+	{
+		zend_object *result = Z_OBJ(pipes_obj);
+
+		GC_ADDREF(result);
+		return result;
+	}
 }
 
 /* --- NativeProcHandle --- */
@@ -488,7 +511,7 @@ PHP_METHOD(NativeProxy, __construct)
 	ZVAL_COPY(&tmp, native);
 	zend_update_property(raidkon_unified_exec_native_proxy_ce, Z_OBJ_P(ZEND_THIS), "native", sizeof("native") - 1, &tmp);
 	if (pipes_obj) {
-		ZVAL_OBJ(&tmp, pipes_obj);
+		ZVAL_OBJ_COPY(&tmp, pipes_obj);
 	} else {
 		ZVAL_NULL(&tmp);
 	}
@@ -546,9 +569,10 @@ PHP_METHOD(NativeProxy, run)
 	}
 
 	array_init(&pipes);
+	ZVAL_MAKE_REF(&pipes);
 	ZVAL_COPY(&native_args[0], &command);
 	ZVAL_COPY(&native_args[1], &native_desc);
-	ZVAL_NEW_REF(&native_args[2], &pipes);
+	ZVAL_COPY(&native_args[2], &pipes);
 	{
 		zval *cwd = raidkon_exec_read_property(option, "cwd");
 		zval *env = raidkon_exec_read_property(option, "env");
@@ -575,7 +599,7 @@ PHP_METHOD(NativeProxy, run)
 		ZVAL_COPY_VALUE(&native_args[5], &opts);
 	}
 
-	if (raidkon_exec_native_invoke("proc_open", native_args, 6, &native_ret) != SUCCESS
+	if (raidkon_unified_exec_native_call("proc_open", native_args, 6, &native_ret) != SUCCESS
 		|| !raidkon_exec_is_native_proc_resource(&native_ret)
 	) {
 		zval_ptr_dtor(&command);
@@ -591,14 +615,18 @@ PHP_METHOD(NativeProxy, run)
 		RETURN_NULL();
 	}
 
-	if (Z_TYPE(pipes) == IS_ARRAY) {
-		pipes_obj = raidkon_exec_pipes_from_native_array(&pipes);
+	{
+		zval *pipes_arr = Z_TYPE(pipes) == IS_REFERENCE ? Z_REFVAL_P(&pipes) : &pipes;
+
+		if (pipes_arr && Z_TYPE_P(pipes_arr) == IS_ARRAY) {
+			pipes_obj = raidkon_exec_pipes_from_native_array(pipes_arr);
+		}
 	}
 
 	object_init_ex(&proxy_obj, raidkon_unified_exec_native_proxy_ce);
 	ZVAL_COPY(&proxy_args[0], &native_ret);
 	if (pipes_obj) {
-		ZVAL_OBJ(&proxy_args[1], pipes_obj);
+		ZVAL_OBJ_COPY(&proxy_args[1], pipes_obj);
 	} else {
 		ZVAL_NULL(&proxy_args[1]);
 	}
@@ -613,21 +641,20 @@ PHP_METHOD(NativeProxy, run)
 			NULL
 		);
 	}
+	if (EG(exception)) {
+		if (pipes_obj) {
+			OBJ_RELEASE(pipes_obj);
+		}
+		RETURN_THROWS();
+	}
+	if (pipes_obj) {
+		OBJ_RELEASE(pipes_obj);
+	}
 
-	zval_ptr_dtor(&command);
-	zval_ptr_dtor(&descriptors);
-	zval_ptr_dtor(&native_desc);
-	zval_ptr_dtor(&native_args[0]);
-	zval_ptr_dtor(&native_args[1]);
-	zval_ptr_dtor(&native_args[2]);
-	zval_ptr_dtor(&native_args[3]);
-	zval_ptr_dtor(&native_args[4]);
-	zval_ptr_dtor(&native_args[5]);
-	zval_ptr_dtor(&native_ret);
-	zval_ptr_dtor(&proxy_args[0]);
-	zval_ptr_dtor(&proxy_args[1]);
+	/* pipes and native_args[2] share the same reference; drop the duplicate slot before unwind. */
+	ZVAL_UNDEF(&pipes);
 
-	RETURN_OBJ(Z_OBJ(proxy_obj));
+	RETURN_OBJ_COPY(Z_OBJ(proxy_obj));
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_exec_native_proxy_get_handle, 0, 0, ProcessHandleInterface, 0)

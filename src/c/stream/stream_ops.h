@@ -18,4 +18,9 @@ bool raidkon_unified_stream_check_select_ready(
 );
 int raidkon_unified_stream_select_poll_fd(php_stream *stream, bool watch_write);
 
+/* ResourceStream over native proc/pipe fd — bypass synthetic poll pipepair. */
+int raidkon_unified_resource_stream_native_select_fd(zend_object *handler);
+php_stream *raidkon_unified_resource_stream_native_php_stream(zend_object *handler);
+bool raidkon_unified_stream_is_native_backed_proc_pipe(php_stream *stream);
+
 #endif

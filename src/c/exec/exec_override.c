@@ -199,6 +199,26 @@ static void raidkon_unified_exec_manifest_dispatch(
 				raidkon_exec_dispatch_proc_get_status_zval(arg1, return_value);
 				return;
 			}
+			if (strcmp(internal, "proc_close") == 0 || strcmp(internal, "proc_terminate") == 0) {
+				zval php_args;
+
+				array_init(&php_args);
+				Z_TRY_ADDREF_P(arg1);
+				add_next_index_zval(&php_args, arg1);
+				if (strcmp(internal, "proc_terminate") == 0 && num_args >= 2) {
+					zval *arg2 = ZEND_CALL_ARG(execute_data, 2);
+
+					if (arg2) {
+						Z_TRY_ADDREF_P(arg2);
+						add_next_index_zval(&php_args, arg2);
+					}
+				}
+				if (raidkon_unified_exec_invoke_meta_forward_args(internal, &php_args, return_value) == SUCCESS) {
+					zval_ptr_dtor(&php_args);
+					return;
+				}
+				zval_ptr_dtor(&php_args);
+			}
 		}
 	}
 

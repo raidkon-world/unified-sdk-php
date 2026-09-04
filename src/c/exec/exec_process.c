@@ -374,12 +374,12 @@ PHP_METHOD(ExecuteResponse, __construct)
 	ZVAL_STR(&tmp, stderr_str);
 	zend_update_property(raidkon_unified_exec_execute_response_ce, Z_OBJ_P(ZEND_THIS), "stderr", sizeof("stderr") - 1, &tmp);
 	if (process) {
-		ZVAL_OBJ(&tmp, process);
+		ZVAL_OBJ_COPY(&tmp, process);
 	} else {
 		ZVAL_NULL(&tmp);
 	}
 	zend_update_property(raidkon_unified_exec_execute_response_ce, Z_OBJ_P(ZEND_THIS), "process", sizeof("process") - 1, &tmp);
-	ZVAL_OBJ(&tmp, mode);
+	ZVAL_OBJ_COPY(&tmp, mode);
 	zend_update_property(raidkon_unified_exec_execute_response_ce, Z_OBJ_P(ZEND_THIS), "mode", sizeof("mode") - 1, &tmp);
 }
 

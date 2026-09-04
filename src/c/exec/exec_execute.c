@@ -119,12 +119,12 @@ static zend_object *raidkon_exec_new_response(
 	ZVAL_STRING(&args[1], stdout_s ? stdout_s : "");
 	ZVAL_STRING(&args[2], stderr_s ? stderr_s : "");
 	if (process) {
-		ZVAL_OBJ(&args[3], process);
+		ZVAL_OBJ_COPY(&args[3], process);
 	} else {
 		ZVAL_NULL(&args[3]);
 	}
 	if (mode) {
-		ZVAL_OBJ(&args[4], mode);
+		ZVAL_OBJ_COPY(&args[4], mode);
 	} else {
 		ZVAL_NULL(&args[4]);
 	}
@@ -138,7 +138,12 @@ static zend_object *raidkon_exec_new_response(
 		zval_ptr_dtor(&args[i]);
 	}
 
-	return Z_OBJ(obj);
+	{
+		zend_object *result = Z_OBJ(obj);
+
+		GC_ADDREF(result);
+		return result;
+	}
 }
 
 static zend_string *raidkon_exec_build_shell(zend_object *spec, zend_object *option)
@@ -290,11 +295,23 @@ static zend_object *raidkon_exec_run_controlled(zend_object *spec, zend_object *
 
 	process = Z_OBJ(proxy_ret);
 	response = raidkon_exec_new_response(0, "", "", process, mode);
-	ZVAL_OBJ(&dispatch_args[0], spec);
-	ZVAL_OBJ(&dispatch_args[1], option);
-	ZVAL_OBJ(&dispatch_args[2], process);
-	ZVAL_OBJ(&dispatch_args[3], response);
-	raidkon_exec_call_static(raidkon_unified_exec_registry_ce, "dispatchedCommand", dispatch_args, 4, NULL);
+	{
+		zval *pipes_prop = raidkon_exec_read_property(process, "pipes");
+
+		ZVAL_OBJ_COPY(&dispatch_args[0], spec);
+		ZVAL_OBJ_COPY(&dispatch_args[1], option);
+		if (pipes_prop && Z_TYPE_P(pipes_prop) == IS_OBJECT) {
+			ZVAL_COPY(&dispatch_args[2], pipes_prop);
+		} else {
+			ZVAL_NULL(&dispatch_args[2]);
+		}
+		ZVAL_OBJ_COPY(&dispatch_args[3], response);
+		raidkon_exec_call_static(raidkon_unified_exec_registry_ce, "dispatchedCommand", dispatch_args, 4, NULL);
+		zval_ptr_dtor(&dispatch_args[0]);
+		zval_ptr_dtor(&dispatch_args[1]);
+		zval_ptr_dtor(&dispatch_args[2]);
+		zval_ptr_dtor(&dispatch_args[3]);
+	}
 
 	if (!raidkon_exec_read_bool(option, "wait")) {
 		zval_ptr_dtor(&proxy_ret);

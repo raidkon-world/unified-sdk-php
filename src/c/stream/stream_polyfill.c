@@ -8,6 +8,7 @@
 #include "Zend/zend_interfaces.h"
 #include "Zend/zend_enum.h"
 #include "main/php_streams.h"
+#include "main/php_network.h"
 #include "stream_classes.h"
 #include "stream_interfaces.h"
 #include "stream_enums.h"
@@ -932,6 +933,61 @@ static inline raidkon_resource_stream_object *raidkon_resource_stream_from_obj(z
 	return (raidkon_resource_stream_object *)((char *)obj - XtOffsetOf(raidkon_resource_stream_object, std));
 }
 
+int raidkon_unified_resource_stream_native_select_fd(zend_object *handler)
+{
+	raidkon_resource_stream_object *intern;
+	php_stream *native;
+	php_socket_t fd;
+
+	if (!handler || !raidkon_unified_resource_stream_ce
+		|| !instanceof_function(handler->ce, raidkon_unified_resource_stream_ce)) {
+		return -1;
+	}
+
+	intern = raidkon_resource_stream_from_obj(handler);
+	if (intern->closed || Z_TYPE(intern->rs) == IS_UNDEF) {
+		return -1;
+	}
+
+	native = (php_stream *) zend_fetch_resource2_ex(
+		&intern->rs,
+		"stream",
+		php_file_le_stream(),
+		php_file_le_pstream()
+	);
+	if (!native) {
+		return -1;
+	}
+
+	if (php_stream_cast(native, PHP_STREAM_AS_FD_FOR_SELECT, (void *) &fd, 0) != SUCCESS) {
+		return -1;
+	}
+
+	return (int) fd;
+}
+
+php_stream *raidkon_unified_resource_stream_native_php_stream(zend_object *handler)
+{
+	raidkon_resource_stream_object *intern;
+
+	if (!handler || !raidkon_unified_resource_stream_ce
+		|| !instanceof_function(handler->ce, raidkon_unified_resource_stream_ce)) {
+		return NULL;
+	}
+
+	intern = raidkon_resource_stream_from_obj(handler);
+	if (intern->closed || Z_TYPE(intern->rs) == IS_UNDEF) {
+		return NULL;
+	}
+
+	return (php_stream *) zend_fetch_resource2_ex(
+		&intern->rs,
+		"stream",
+		php_file_le_stream(),
+		php_file_le_pstream()
+	);
+}
+
 static void raidkon_resource_stream_free_obj(zend_object *object)
 {
 	raidkon_resource_stream_object *intern = raidkon_resource_stream_from_obj(object);
@@ -1128,26 +1184,30 @@ static PHP_METHOD(ResourceStream, close)
 		return;
 	}
 
-	if (Z_TYPE(intern->unified_resource) == IS_RESOURCE) {
-		ZVAL_COPY(&args[0], &intern->unified_resource);
-		raidkon_stream_call_php("fclose", &ret, 1, args);
-		zval_ptr_dtor(&ret);
-		zval_ptr_dtor(&intern->unified_resource);
+	intern->closed = 1;
+
+	if (Z_TYPE(intern->unified_resource) != IS_UNDEF) {
 		ZVAL_UNDEF(&intern->unified_resource);
-		intern->closed = 1;
-		if (Z_TYPE(intern->rs) != IS_UNDEF) {
-			ZVAL_UNDEF(&intern->rs);
-		}
-		return;
 	}
 
-	ZVAL_COPY(&args[0], &intern->rs);
-	raidkon_stream_call_php("fclose", &ret, 1, args);
-	zval_ptr_dtor(&ret);
-	intern->closed = 1;
-	if (Z_TYPE(intern->rs) != IS_UNDEF) {
+	if (Z_TYPE(intern->rs) != IS_UNDEF && raidkon_stream_is_php_stream_handle(&intern->rs)) {
+		ZVAL_COPY(&args[0], &intern->rs);
+		raidkon_stream_call_php("fclose", &ret, 1, args);
+		zval_ptr_dtor(&ret);
+		zval_ptr_dtor(&args[0]);
 		ZVAL_UNDEF(&intern->rs);
 	}
+}
+
+static PHP_METHOD(ResourceStream, exportProcOpenHandle)
+{
+	raidkon_resource_stream_object *intern = raidkon_resource_stream_from_obj(Z_OBJ_P(getThis()));
+
+	if (raidkon_resource_stream_is_closed(intern) || Z_TYPE(intern->rs) == IS_UNDEF) {
+		RETURN_NULL();
+	}
+
+	RETURN_COPY(&intern->rs);
 }
 
 static PHP_METHOD(ResourceStream, isClosed)
@@ -1530,6 +1590,10 @@ static PHP_METHOD(ResourceStream, isReadableForSelect)
 		RETURN_FALSE;
 	}
 
+	if (raidkon_stream_select_depth_active()) {
+		RETURN_FALSE;
+	}
+
 	mode = raidkon_resource_stream_mode(intern);
 	if (!raidkon_resource_stream_mode_allows_read(ZSTR_VAL(mode))) {
 		zend_string_release(mode);
@@ -1593,6 +1657,18 @@ static PHP_METHOD(ResourceStream, isWritableForSelect)
 
 static PHP_METHOD(ResourceStream, isExceptForSelect)
 {
+	zend_function *readable_fn;
+
+	readable_fn = zend_hash_str_find_ptr(
+		&Z_OBJCE_P(ZEND_THIS)->function_table,
+		"isReadableForSelect",
+		sizeof("isReadableForSelect") - 1
+	);
+	if (readable_fn) {
+		zend_call_known_function(readable_fn, Z_OBJ_P(ZEND_THIS), Z_OBJCE_P(ZEND_THIS), return_value, 0, NULL, NULL);
+		return;
+	}
+
 	RETURN_FALSE;
 }
 
@@ -3268,6 +3344,7 @@ static const zend_function_entry raidkon_resource_stream_methods[] = {
 	PHP_ME(ResourceStream, isPhpStreamHandle, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	PHP_ME(ResourceStream, getStreamType, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	PHP_ME(ResourceStream, close, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	PHP_ME(ResourceStream, exportProcOpenHandle, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	PHP_ME(ResourceStream, isClosed, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	PHP_ME(ResourceStream, shouldCloseHandlerWhenResourceCloses, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	PHP_ME(ResourceStream, getWrapperType, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)

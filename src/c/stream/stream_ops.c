@@ -36,6 +36,7 @@ typedef enum {
 typedef struct {
 	zval handler;
 	raidkon_unified_stream_kind kind;
+	bool native_backed;
 	int poll_r;
 	int poll_w;
 } raidkon_unified_stream_data;
@@ -531,6 +532,11 @@ static void raidkon_unified_poll_pipe_sync(raidkon_unified_stream_data *data, bo
 		return;
 	}
 
+	if (data->native_backed
+		|| raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data)) >= 0) {
+		return;
+	}
+
 	if (!raidkon_unified_instanceof(raidkon_unified_stream_handler(data), RAIDKON_STREAM_INTERFACE)) {
 		return;
 	}
@@ -641,6 +647,17 @@ static int raidkon_unified_stream_ops_cast(php_stream *stream, int castas, void 
 		return FAILURE;
 	}
 
+	if (raidkon_unified_stream_handler(data)) {
+		int native_fd = raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data));
+
+		if (native_fd >= 0) {
+			if (ret) {
+				*(php_socket_t *) ret = (php_socket_t) native_fd;
+			}
+			return SUCCESS;
+		}
+	}
+
 	use_write_end = raidkon_unified_handler_bool(data, "isWritableForSelect")
 		&& !raidkon_unified_handler_bool(data, "isReadableForSelect");
 
@@ -680,11 +697,27 @@ static int raidkon_unified_stream_ops_close(php_stream *stream, int closefor)
 static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf, size_t count)
 {
 	raidkon_unified_stream_data *data = raidkon_unified_stream_data_from(stream);
+	php_stream *native;
 	zval retval, arg;
 	ssize_t nbytes;
 	zval eof_retval;
 
-	if (!data || !raidkon_unified_stream_handler(data) || !raidkon_unified_handler_bool(data, "isReadable")) {
+	if (!data || !raidkon_unified_stream_handler(data)) {
+		return -1;
+	}
+
+	native = raidkon_unified_resource_stream_native_php_stream(raidkon_unified_stream_handler(data));
+	if (native) {
+		nbytes = php_stream_read(native, buf, count);
+		if (nbytes > 0) {
+			stream->position += (zend_off_t) nbytes;
+		} else if (nbytes == 0) {
+			stream->eof = native->eof;
+		}
+		return nbytes;
+	}
+
+	if (!raidkon_unified_handler_bool(data, "isReadable")) {
 		return -1;
 	}
 
@@ -721,11 +754,25 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 static ssize_t raidkon_unified_io_stream_ops_write(php_stream *stream, const char *buf, size_t count)
 {
 	raidkon_unified_stream_data *data = raidkon_unified_stream_data_from(stream);
+	php_stream *native;
 	zval retval, arg;
 	zend_string *chunk;
 	ssize_t nbytes;
 
-	if (!data || !raidkon_unified_stream_handler(data) || !raidkon_unified_handler_bool(data, "isWritable")) {
+	if (!data || !raidkon_unified_stream_handler(data)) {
+		return -1;
+	}
+
+	native = raidkon_unified_resource_stream_native_php_stream(raidkon_unified_stream_handler(data));
+	if (native) {
+		nbytes = php_stream_write(native, buf, count);
+		if (nbytes > 0) {
+			stream->position += (zend_off_t) nbytes;
+		}
+		return nbytes;
+	}
+
+	if (!raidkon_unified_handler_bool(data, "isWritable")) {
 		return -1;
 	}
 
@@ -1159,6 +1206,22 @@ bool raidkon_unified_stream_is_io_selectable(php_stream *stream)
 	return raidkon_unified_instanceof(raidkon_unified_stream_handler(data), RAIDKON_STREAM_INTERFACE);
 }
 
+bool raidkon_unified_stream_is_native_backed_proc_pipe(php_stream *stream)
+{
+	raidkon_unified_stream_data *data;
+
+	if (!stream) {
+		return 0;
+	}
+
+	data = raidkon_unified_stream_data_from(stream);
+	if (!data || !raidkon_unified_stream_handler(data)) {
+		return 0;
+	}
+
+	return raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data)) >= 0;
+}
+
 void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write)
 {
 	raidkon_unified_stream_data *data;
@@ -1169,6 +1232,11 @@ void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write)
 
 	data = raidkon_unified_stream_data_from(stream);
 	if (!data) {
+		return;
+	}
+
+	if (raidkon_unified_stream_handler(data)
+		&& raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data)) >= 0) {
 		return;
 	}
 
@@ -1219,6 +1287,14 @@ int raidkon_unified_stream_select_poll_fd(php_stream *stream, bool watch_write)
 		return -1;
 	}
 
+	if (raidkon_unified_stream_handler(data)) {
+		int native_fd = raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data));
+
+		if (native_fd >= 0) {
+			return native_fd;
+		}
+	}
+
 	raidkon_unified_poll_pipe_sync(data, watch_write);
 	if (!raidkon_unified_poll_pipe_ensure(data)) {
 		return -1;
@@ -1235,6 +1311,7 @@ php_stream *raidkon_unified_stream_create(zend_object *handler)
 	data = ecalloc(1, sizeof(*data));
 	ZVAL_UNDEF(&data->handler);
 	data->kind = raidkon_unified_detect_kind(handler);
+	data->native_backed = raidkon_unified_resource_stream_native_select_fd(handler) >= 0;
 	data->poll_r = RAIDKON_UNIFIED_POLL_INVALID;
 	data->poll_w = RAIDKON_UNIFIED_POLL_INVALID;
 	ZVAL_OBJ_COPY(&data->handler, handler);
