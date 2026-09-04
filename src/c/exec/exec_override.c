@@ -160,6 +160,21 @@ static void raidkon_unified_exec_proc_open_passthrough_orig(
 	RETURN_FALSE;
 }
 
+static void raidkon_unified_exec_proc_close_passthrough_orig(
+	INTERNAL_FUNCTION_PARAMETERS,
+	zif_handler orig_handler
+)
+{
+	if (orig_handler) {
+		orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+	} else {
+		RETURN_LONG(-1);
+	}
+	if (!raidkon_unified_exec_override_is_embed_host()) {
+		raidkon_exec_after_native_subprocess_close();
+	}
+}
+
 static void raidkon_unified_exec_manifest_dispatch(
 	INTERNAL_FUNCTION_PARAMETERS,
 	const char *internal,
@@ -199,6 +214,9 @@ static void raidkon_unified_exec_manifest_dispatch(
 				raidkon_unified_exec_proc_open_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
 				return;
 			}
+		} else if (strcmp(internal, "proc_close") == 0) {
+			raidkon_unified_exec_proc_close_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
+			return;
 		} else if (orig_handler) {
 			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 			return;

@@ -2843,8 +2843,6 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		return;
 	}
 
-	raidkon_exec_begin_embed_proc_epoch();
-
 	{
 		zval command_work, argv_from_string;
 		zval *effective_command = command;
@@ -2860,7 +2858,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			effective_command = &command_work;
 			need_dtor = 1;
 		} else if (Z_TYPE_P(command) == IS_STRING
-			&& raidkon_exec_tokenize_proc_command_string(Z_STR_P(command), &argv_from_string)
+			&& !raidkon_exec_command_string_needs_shell(Z_STR_P(command))
+			&& raidkon_exec_tokenize_command_string(Z_STR_P(command), &argv_from_string)
 			&& raidkon_exec_proc_open_should_quiet_stdin_job(&argv_from_string, descriptor_spec)
 		) {
 			if (raidkon_exec_inject_proc_quiet_ini(&argv_from_string)) {
@@ -3232,6 +3231,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	}
 
 proc_open_execute_registry:
+	if (raidkon_exec_is_embed_host_env()) {
+		raidkon_exec_begin_embed_proc_epoch();
+	}
 
 	option = raidkon_exec_option_from_descriptor_spec(command, descriptor_spec, cwd, env);
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
@@ -3269,6 +3271,7 @@ proc_open_execute_registry:
 		ZVAL_UNDEF(&run_args[1]);
 		zval_ptr_dtor(&response_ret);
 		ZVAL_UNDEF(&response_ret);
+		raidkon_exec_end_embed_proc_epoch(0);
 		raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
 		return;
 	}
@@ -3636,6 +3639,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
 		zval_ptr_dtor(&call_args[0]);
 		zval_ptr_dtor(&call_args[1]);
+		if (!raidkon_exec_is_embed_host()) {
+			raidkon_exec_after_native_subprocess_close();
+		}
 		RETURN_LONG(Z_TYPE(native_ret) == IS_LONG ? Z_LVAL(native_ret) : -1);
 	}
 
@@ -3738,7 +3744,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		}
 	}
 
-	raidkon_exec_end_embed_proc_epoch(!has_open_pipes_before_close);
+	if (raidkon_exec_is_embed_host_env()) {
+		raidkon_exec_end_embed_proc_epoch(!has_open_pipes_before_close);
+	} else {
+		raidkon_unified_flush_deferred_process_resources();
+		raidkon_exec_reset_embed_epoch_state();
+	}
 
 	RETURN_LONG(exit_code);
 }

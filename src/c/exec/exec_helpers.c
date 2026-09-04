@@ -31,10 +31,21 @@ bool raidkon_exec_php_bridge_eval_is_active(void)
 	return fn != NULL && fn();
 }
 
+bool raidkon_exec_is_embed_host_env(void)
+{
+	const char *embed = getenv("EMBED_UFSR_PATH");
+
+	return embed != NULL && embed[0] != '\0';
+}
+
 void raidkon_exec_drain_deferred_php_shutdowns(void)
 {
 	static rcg_drain_deferred_php_shutdowns_fn drain = NULL;
 	static int resolved = 0;
+
+	if (!raidkon_exec_is_embed_host_env() && !raidkon_exec_php_bridge_eval_is_active()) {
+		return;
+	}
 
 	if (!resolved) {
 		drain = (rcg_drain_deferred_php_shutdowns_fn) dlsym(RTLD_DEFAULT, "rcg_drain_deferred_php_shutdowns");
@@ -85,6 +96,14 @@ void raidkon_exec_end_embed_request_epoch(void)
 		raidkon_unified_flush_deferred_process_resources();
 	}
 	raidkon_exec_reset_embed_epoch_state();
+}
+
+void raidkon_exec_after_native_subprocess_close(void)
+{
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		return;
+	}
+	raidkon_unified_flush_deferred_process_resources();
 }
 
 void raidkon_exec_reset_embed_epoch_state(void)
