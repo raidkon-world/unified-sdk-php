@@ -20,6 +20,12 @@ zend_result raidkon_unified_exec_invoke_meta_forward_args(
 	zval *return_value
 );
 
+/*
+ * proc_close polyfill via stack copy; sync ZVAL_NULL back to caller $proc when
+ * the working copy was nulled (resource destroy ran inside polyfill).
+ */
+zend_result raidkon_unified_exec_forward_proc_close(zval *process, zval *return_value);
+
 /* Возвращает сохранённый оригинальный zif_handler для имени internal-функции. */
 zif_handler raidkon_unified_exec_get_orig_handler(const char *internal);
 

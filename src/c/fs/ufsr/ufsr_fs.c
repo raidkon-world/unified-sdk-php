@@ -122,6 +122,95 @@ static void raidkon_ufsr_fs_maybe_refresh_size(raidkon_ufsr_fs_object *fs)
 	}
 }
 
+static zend_object **raidkon_ufsr_fs_live = NULL;
+static size_t raidkon_ufsr_fs_live_count = 0;
+
+static void raidkon_ufsr_fs_track_live(zend_object *obj)
+{
+	if (!obj) {
+		return;
+	}
+
+	GC_ADDREF(obj);
+	raidkon_ufsr_fs_live = erealloc(
+		raidkon_ufsr_fs_live,
+		(raidkon_ufsr_fs_live_count + 1) * sizeof(zend_object *)
+	);
+	raidkon_ufsr_fs_live[raidkon_ufsr_fs_live_count++] = obj;
+}
+
+static void raidkon_ufsr_fs_untrack_live(zend_object *obj)
+{
+	size_t write = 0;
+
+	if (!obj || !raidkon_ufsr_fs_live || raidkon_ufsr_fs_live_count == 0) {
+		return;
+	}
+
+	for (size_t i = 0; i < raidkon_ufsr_fs_live_count; i++) {
+		if (raidkon_ufsr_fs_live[i] == obj) {
+			continue;
+		}
+		if (write != i) {
+			raidkon_ufsr_fs_live[write] = raidkon_ufsr_fs_live[i];
+		}
+		write++;
+	}
+	raidkon_ufsr_fs_live_count = write;
+}
+
+static void raidkon_ufsr_fs_recover_object(raidkon_ufsr_fs_object *fs)
+{
+	raidkon_ufsr_image_object *img;
+
+	if (!fs) {
+		return;
+	}
+
+	if (fs->pack_active) {
+		raidkon_ufsr_fs_staging_end(fs);
+	}
+	fs->index_trusted = 0;
+	img = raidkon_ufsr_fs_image(fs);
+	if (img) {
+		raidkon_ufsr_image_ensure_open(img);
+	}
+	raidkon_ufsr_fs_reload_layout(fs);
+	raidkon_ufsr_fs_maybe_refresh_size(fs);
+}
+
+void raidkon_ufsr_recover_all_after_embed_proc_epoch(void)
+{
+	for (size_t i = 0; i < raidkon_ufsr_fs_live_count; i++) {
+		zend_object *obj = raidkon_ufsr_fs_live[i];
+
+		if (!obj) {
+			continue;
+		}
+		raidkon_ufsr_fs_recover_object(raidkon_ufsr_fs_from_obj(obj));
+	}
+}
+
+void raidkon_ufsr_fs_live_mshutdown(void)
+{
+	zend_object **objs = raidkon_ufsr_fs_live;
+	size_t count = raidkon_ufsr_fs_live_count;
+
+	raidkon_ufsr_fs_live = NULL;
+	raidkon_ufsr_fs_live_count = 0;
+
+	if (!objs || count == 0) {
+		return;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		if (objs[i]) {
+			OBJ_RELEASE(objs[i]);
+		}
+	}
+	efree(objs);
+}
+
 static zend_string *raidkon_ufsr_path_absolute(zend_string *path)
 {
 	zend_string *norm = raidkon_fs_normalize_mount_path(path);
@@ -925,6 +1014,7 @@ static void raidkon_ufsr_fs_free_obj(zend_object *obj)
 {
 	raidkon_ufsr_fs_object *fs = raidkon_ufsr_fs_from_obj(obj);
 
+	raidkon_ufsr_fs_untrack_live(obj);
 	zval_ptr_dtor(&fs->image);
 	if (fs->mount_path) {
 		zend_string_release(fs->mount_path);
@@ -955,6 +1045,7 @@ static zend_object *raidkon_ufsr_fs_create_obj(zend_class_entry *ce)
 	fs->pack_session_obj = NULL;
 	memset(&fs->clusters, 0, sizeof(fs->clusters));
 	fs->std.handlers = &raidkon_ufsr_fs_handlers;
+	raidkon_ufsr_fs_track_live(&fs->std);
 
 	return &fs->std;
 }
@@ -1526,7 +1617,7 @@ PHP_METHOD(raidkon_ufsr_fs, clearCache)
 {
 	raidkon_ufsr_fs_object *fs = raidkon_ufsr_fs_from_obj(Z_OBJ_P(getThis()));
 
-	raidkon_ufsr_fs_reload_layout(fs);
+	raidkon_ufsr_fs_recover_object(fs);
 	fs->index_trusted = 1;
 }
 

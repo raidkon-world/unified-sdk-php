@@ -32,6 +32,8 @@ void raidkon_unified_process_resource_destroy(zval *value);
 
 void raidkon_unified_process_resource_release_handler(zend_object *handler);
 
+void raidkon_unified_process_resource_release_handler_now(zend_object *handler);
+
 void raidkon_unified_process_resource_register_functions(int module_number);
 
 #endif

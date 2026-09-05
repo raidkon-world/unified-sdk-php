@@ -16,8 +16,10 @@
 #include "process_resource.h"
 #include "../spl/exceptions.h"
 #include "../stream/stream_classes.h"
+#include "../stream/stream_ops.h"
 #include "../fs/api.h"
 #include "../fs/mount_registry.h"
+#include "../fs/ufsr/ufsr_internal.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -297,6 +299,55 @@ static bool raidkon_exec_argv_has_subprocess_entry(zval *argv)
 	return 0;
 }
 
+static bool raidkon_exec_rewrite_embed_subprocess_argv_for_native_spawn(zval *argv)
+{
+	zval *zv0;
+	const char *standalone = "/usr/local/bin/phpbin-standalone";
+	char buf[4096];
+	struct stat st;
+	const char *ufsr;
+	size_t len;
+
+	if (!argv || Z_TYPE_P(argv) != IS_ARRAY
+		|| !raidkon_exec_is_embed_host_env()
+		|| !raidkon_exec_argv_has_subprocess_entry(argv)
+		|| !raidkon_exec_argv0_is_php_interpreter(argv, NULL)
+	) {
+		return 0;
+	}
+
+	if (stat(standalone, &st) != 0 || !S_ISREG(st.st_mode)
+		|| (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0
+	) {
+		ufsr = getenv("EMBED_UFSR_PATH");
+		if (!ufsr || ufsr[0] == '\0') {
+			return 0;
+		}
+		snprintf(buf, sizeof(buf), "%s", ufsr);
+		len = strlen(buf);
+		while (len > 1 && buf[len - 1] != '/') {
+			len--;
+		}
+		buf[len] = '\0';
+		snprintf(buf + len, sizeof(buf) - len, "phpbin-standalone");
+		standalone = buf;
+		if (stat(standalone, &st) != 0 || !S_ISREG(st.st_mode)
+			|| (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0
+		) {
+			return 0;
+		}
+	}
+
+	zv0 = zend_hash_index_find(Z_ARRVAL_P(argv), 0);
+	if (!zv0) {
+		return 0;
+	}
+	zval_ptr_dtor(zv0);
+	ZVAL_STRING(zv0, standalone);
+
+	return 1;
+}
+
 static bool raidkon_exec_descriptor_spec_has_stdin_pipe(zval *descriptor_spec)
 {
 	zval *zv, *type_zv;
@@ -436,6 +487,9 @@ void raidkon_exec_deliver_deferred_embed_command_starts(void)
 	}
 
 	zval_ptr_dtor(&ret);
+
+	/* Nested EmbedRunner eval can desync UFSR index/clusters on the embed host. */
+	raidkon_ufsr_recover_all_after_embed_proc_epoch();
 }
 
 void raidkon_exec_flush_pending_stream_select_stdin(void)
@@ -2502,19 +2556,33 @@ static void raidkon_exec_fill_proc_pipes_from_process(zend_object *process, zval
 				}
 				if (Z_TYPE(resource) == IS_RESOURCE) {
 					add_index_zval(pipes_out, (zend_long) idx, &resource);
-					ZVAL_UNDEF(&resource);
-				} else {
-					zval_ptr_dtor(&resource);
 				}
+				zval_ptr_dtor(&resource);
 			}
 		} ZEND_HASH_FOREACH_END();
+	}
+
+	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
+		fprintf(stderr, "[embed] fill_proc_pipes before pipes_ret dtor\n");
+		fflush(stderr);
 	}
 
 	/* Keep ProcessPipes refs until proc_close; pipe resources hold their own
 	 * handler zvals (ProxyNativeStream → embed stream). Early release() here
 	 * could drop the last ref while export is still being torn down. */
 	zval_ptr_dtor(&pipes_ret);
+
+	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
+		fprintf(stderr, "[embed] fill_proc_pipes before export dtor\n");
+		fflush(stderr);
+	}
+
 	zval_ptr_dtor(&export);
+
+	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
+		fprintf(stderr, "[embed] fill_proc_pipes done\n");
+		fflush(stderr);
+	}
 }
 
 static zend_result raidkon_exec_proc_open_native(
@@ -2970,10 +3038,13 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 				raidkon_exec_mark_stdin_bridge_env(effective_env);
 			}
 		}
+		raidkon_exec_rewrite_embed_subprocess_argv_for_native_spawn(&command_copy);
 		if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&command_copy)) {
 			/* fall through to ExecuteRegistry — never spawn native PHP without rewrite. */
-		} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
-			/* stdin jobs need Execute::run (RunnerExecuter inject). */
+		} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)
+			&& raidkon_exec_is_embed_host()
+		) {
+			/* Embed host stdin pipes always need Execute::run (unified proc pipes / stream_select). */
 		} else if (raidkon_exec_is_embed_host()
 			&& raidkon_exec_proc_open_should_quiet_stdin_job(&command_copy, descriptor_spec)
 		) {
@@ -3139,9 +3210,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 					raidkon_exec_mark_stdin_bridge_env(effective_env);
 				}
 			}
+			raidkon_exec_rewrite_embed_subprocess_argv_for_native_spawn(&argv_copy);
 			if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&argv_copy)) {
 				fallthrough_execute = 1;
-			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
+			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)
+				&& raidkon_exec_is_embed_host()
+			) {
 				fallthrough_execute = 1;
 			} else if (raidkon_exec_proc_open_direct_argv_native(&argv_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value) != SUCCESS) {
 				raidkon_exec_proc_open_native_fallback(
@@ -3201,9 +3275,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 					raidkon_exec_mark_stdin_bridge_env(effective_env);
 				}
 			}
+			raidkon_exec_rewrite_embed_subprocess_argv_for_native_spawn(&argv_copy);
 			if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&argv_copy)) {
 				fallthrough_execute = 1;
-			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)) {
+			} else if (rewritten && raidkon_exec_descriptor_spec_has_stdin_pipe(descriptor_spec)
+				&& raidkon_exec_is_embed_host()
+			) {
 				fallthrough_execute = 1;
 			} else if (raidkon_exec_proc_open_direct_argv_native(&argv_copy, descriptor_spec, pipes, effective_cwd, effective_env, options, return_value) != SUCCESS) {
 				raidkon_exec_proc_open_native_fallback(
@@ -3335,6 +3412,9 @@ proc_open_execute_registry:
 			EG(exception) ? 1 : 0);
 		fflush(stderr);
 	}
+
+	/* All pipe resources exist — safe to start nested worker (not during stream[0] toResource). */
+	raidkon_exec_deliver_deferred_embed_command_starts();
 
 	{
 		zval *pipes_ref = raidkon_exec_byref_out_param(pipes);
@@ -3546,21 +3626,18 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_pclose)
 	zval_ptr_dtor(&ret);
 
 	{
-		extern zend_class_entry *raidkon_unified_exec_native_class_ce;
-		zval call_args[2], arr, native_ret;
+		zval native_args[1], native_ret;
 		zend_long exit_code = -1;
 
-		array_init(&arr);
-		add_index_zval(&arr, 0, handle);
-		ZVAL_STRING(&call_args[0], "pclose");
-		ZVAL_COPY_VALUE(&call_args[1], &arr);
-		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
-		zval_ptr_dtor(&call_args[0]);
-		zval_ptr_dtor(&call_args[1]);
-		if (Z_TYPE(native_ret) == IS_LONG) {
+		ZVAL_COPY(&native_args[0], handle);
+		if (raidkon_unified_exec_native_call("pclose", native_args, 1, &native_ret) == SUCCESS
+			&& Z_TYPE(native_ret) == IS_LONG) {
 			exit_code = Z_LVAL(native_ret);
 		}
-		zval_ptr_dtor(&native_ret);
+		zval_ptr_dtor(&native_args[0]);
+		if (Z_TYPE(native_ret) != IS_UNDEF) {
+			zval_ptr_dtor(&native_ret);
+		}
 		if (raidkon_exec_is_embed_host()) {
 			raidkon_exec_end_embed_proc_epoch(1);
 		}
@@ -3630,16 +3707,16 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 
 	unified = raidkon_exec_resolve_unified_process(process);
 	if (!unified) {
-		extern zend_class_entry *raidkon_unified_exec_native_class_ce;
-		zval call_args[2], arr, native_ret;
-		array_init(&arr);
-		add_index_zval(&arr, 0, process);
-		ZVAL_STRING(&call_args[0], "proc_close");
-		ZVAL_COPY_VALUE(&call_args[1], &arr);
-		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
-		zval_ptr_dtor(&call_args[0]);
-		zval_ptr_dtor(&call_args[1]);
-		if (!raidkon_exec_is_embed_host()) {
+		zval native_args[1], native_ret;
+
+		ZVAL_COPY(&native_args[0], process);
+		if (raidkon_unified_exec_native_call("proc_close", native_args, 1, &native_ret) != SUCCESS) {
+			ZVAL_UNDEF(&native_ret);
+		}
+		zval_ptr_dtor(&native_args[0]);
+		if (raidkon_exec_is_embed_host_env()) {
+			raidkon_exec_end_embed_proc_epoch(0);
+		} else {
 			raidkon_exec_after_native_subprocess_close();
 		}
 		RETURN_LONG(Z_TYPE(native_ret) == IS_LONG ? Z_LVAL(native_ret) : -1);
@@ -3713,7 +3790,13 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				zval_ptr_dtor(&pipe_streams);
 				RETURN_THROWS();
 			}
-			if (Z_TYPE(should_release) != IS_TRUE && has_open_pipes_before_close) {
+
+			raidkon_unified_process_resource_mark_closed(process);
+
+			/* Match polyfill/exec/func.inc: destroy resource first, then orphan retain. */
+			raidkon_unified_process_resource_destroy(process);
+
+			if (Z_TYPE(should_release) != IS_TRUE) {
 				ZVAL_OBJ_COPY(&retain_args[0], unified);
 				ZVAL_COPY(&retain_args[1], &pipe_streams);
 				raidkon_exec_call_static(raidkon_unified_exec_proc_pipe_orphan_registry_ce, "retain", retain_args, 2, NULL);
@@ -3721,28 +3804,15 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				zval_ptr_dtor(&retain_args[0]);
 				ZVAL_UNDEF(&retain_args[0]);
 				ZVAL_UNDEF(&retain_args[1]);
-				raidkon_unified_process_resource_mark_orphan_retained(process);
-			} else if (!has_open_pipes_before_close) {
+			} else {
 				raidkon_unified_exec_orphan_hooks_only(unified);
-				if (Z_TYPE(should_release) != IS_TRUE) {
-					raidkon_unified_process_resource_clear_handler(process);
-					raidkon_unified_process_resource_defer_handler_release(unified);
-				}
 			}
 			zval_ptr_dtor(&should_release);
 			ZVAL_UNDEF(&should_release);
-
-			raidkon_unified_process_resource_mark_closed(process);
 		}
 	}
 
 	zval_ptr_dtor(&pipe_streams);
-
-	if (Z_TYPE_P(process) == IS_RESOURCE && raidkon_unified_process_resource_is(process)) {
-		if (!has_open_pipes_before_close) {
-			raidkon_unified_process_resource_destroy(process);
-		}
-	}
 
 	if (raidkon_exec_is_embed_host_env()) {
 		raidkon_exec_end_embed_proc_epoch(!has_open_pipes_before_close);
@@ -3761,6 +3831,10 @@ void raidkon_exec_dispatch_proc_get_status_zval(zval *process, zval *return_valu
 
 	if (!process || !return_value) {
 		return;
+	}
+
+	if (raidkon_exec_is_embed_host()) {
+		raidkon_unified_stream_embed_pump_stdout_stderr_relays();
 	}
 
 	raidkon_exec_flush_pending_stream_select_stdin();
@@ -3802,20 +3876,19 @@ void raidkon_exec_dispatch_proc_get_status_zval(zval *process, zval *return_valu
 	}
 
 	{
-		extern zend_class_entry *raidkon_unified_exec_native_class_ce;
-		zval call_args[2], arr, native_ret;
-		array_init(&arr);
-		add_index_zval(&arr, 0, process);
-		ZVAL_STRING(&call_args[0], "proc_get_status");
-		ZVAL_COPY_VALUE(&call_args[1], &arr);
-		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
-		zval_ptr_dtor(&call_args[0]);
-		zval_ptr_dtor(&call_args[1]);
-		if (Z_TYPE(native_ret) == IS_ARRAY) {
+		zval native_args[1], native_ret;
+
+		ZVAL_COPY(&native_args[0], process);
+		if (raidkon_unified_exec_native_call("proc_get_status", native_args, 1, &native_ret) == SUCCESS
+			&& Z_TYPE(native_ret) == IS_ARRAY) {
 			ZVAL_COPY_VALUE(return_value, &native_ret);
 		} else {
+			if (Z_TYPE(native_ret) != IS_UNDEF) {
+				zval_ptr_dtor(&native_ret);
+			}
 			array_init(return_value);
 		}
+		zval_ptr_dtor(&native_args[0]);
 	}
 }
 
@@ -3854,22 +3927,19 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_terminate)
 
 	unified = raidkon_exec_resolve_unified_process(process);
 	if (!unified) {
-		extern zend_class_entry *raidkon_unified_exec_native_class_ce;
-		zval call_args[2], arr, native_ret;
-		array_init(&arr);
-		add_index_zval(&arr, 0, process);
+		zval native_args[2], native_ret;
+
+		ZVAL_COPY(&native_args[0], process);
 		if (signal && Z_TYPE_P(signal) == IS_LONG) {
-			add_index_zval(&arr, 1, signal);
+			ZVAL_COPY(&native_args[1], signal);
 		} else {
-			zval default_sig;
-			ZVAL_LONG(&default_sig, 15);
-			add_index_zval(&arr, 1, &default_sig);
+			ZVAL_LONG(&native_args[1], 15);
 		}
-		ZVAL_STRING(&call_args[0], "proc_terminate");
-		ZVAL_COPY_VALUE(&call_args[1], &arr);
-		raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, &native_ret);
-		zval_ptr_dtor(&call_args[0]);
-		zval_ptr_dtor(&call_args[1]);
+		if (raidkon_unified_exec_native_call("proc_terminate", native_args, 2, &native_ret) != SUCCESS) {
+			ZVAL_UNDEF(&native_ret);
+		}
+		zval_ptr_dtor(&native_args[0]);
+		zval_ptr_dtor(&native_args[1]);
 		RETURN_BOOL(Z_TYPE(native_ret) == IS_TRUE);
 	}
 

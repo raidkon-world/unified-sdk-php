@@ -18,6 +18,7 @@ void raidkon_ufsr_minit(void)
 
 void raidkon_ufsr_mshutdown(void)
 {
+	raidkon_ufsr_fs_live_mshutdown();
 }
 
 void raidkon_ufsr_late_minit(void)

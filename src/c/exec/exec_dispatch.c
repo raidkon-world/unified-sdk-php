@@ -103,3 +103,29 @@ zend_result raidkon_unified_exec_invoke_meta_forward_args(
 
 	return raidkon_unified_exec_call_polyfill_func(internal, stack_args, num_args, return_value);
 }
+
+zend_result raidkon_unified_exec_forward_proc_close(zval *process, zval *return_value)
+{
+	zval stack_args[1];
+	zend_result result;
+
+	if (!process || !return_value) {
+		return FAILURE;
+	}
+
+	ZVAL_COPY(&stack_args[0], process);
+	result = raidkon_unified_exec_call_polyfill_func("proc_close", stack_args, 1, return_value);
+	if (result != SUCCESS) {
+		if (Z_TYPE(stack_args[0]) != IS_UNDEF) {
+			zval_ptr_dtor(&stack_args[0]);
+		}
+		return result;
+	}
+
+	/* Polyfill destroy list_closes the resource; caller zval must not keep a closed handle. */
+	if (Z_TYPE_P(process) != IS_NULL) {
+		ZVAL_NULL(process);
+	}
+
+	return SUCCESS;
+}

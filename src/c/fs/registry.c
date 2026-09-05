@@ -297,18 +297,41 @@ bool raidkon_fs_handler_resolve_present(zend_string *present_path, zval *handler
 
 bool raidkon_fs_handler_path_has_registered(const char *path, size_t path_len)
 {
+	zend_string *norm = NULL;
+	const char *check_path = path;
+	size_t check_len = path_len;
+	bool found = 0;
+
 	if (!path || path_len == 0 || raidkon_fs_registry_entry_count == 0) {
 		return 0;
+	}
+
+	if (path_len >= 2) {
+		for (size_t i = 0; i + 1 < path_len; i++) {
+			if (path[i] == '/' && path[i + 1] == '.') {
+				norm = raidkon_fs_normalize_mount_path(
+					zend_string_init(path, path_len, 0)
+				);
+				check_path = ZSTR_VAL(norm);
+				check_len = ZSTR_LEN(norm);
+				break;
+			}
+		}
 	}
 
 	for (size_t i = 0; i < raidkon_fs_registry_entry_count; i++) {
 		const char *prefix = raidkon_fs_registry_entries[i].prefix;
 		size_t prefix_len = strlen(prefix);
 
-		if (raidkon_fs_registry_path_starts_with(path, prefix, prefix_len)) {
-			return 1;
+		if (raidkon_fs_registry_path_starts_with(check_path, prefix, prefix_len)) {
+			found = 1;
+			break;
 		}
 	}
 
-	return 0;
+	if (norm) {
+		zend_string_release(norm);
+	}
+
+	return found;
 }

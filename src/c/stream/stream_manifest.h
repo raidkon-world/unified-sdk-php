@@ -2,6 +2,7 @@
 #define RAIDKON_UNIFIED_STREAM_MANIFEST_H
 
 #define RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(X) \
-	X(stream_select)
+	X(stream_select) \
+	X(fclose)
 
 #endif

@@ -347,10 +347,12 @@ void raidkon_unified_process_resource_destroy(zval *value)
 	) {
 		GC_ADDREF(res);
 		zend_hash_next_index_insert_ptr(&raidkon_deferred_process_resource_destroys, res);
+		ZVAL_NULL(value);
 		return;
 	}
 
 	zend_list_close(res);
+	ZVAL_NULL(value);
 }
 
 void raidkon_unified_process_resource_flush_deferred_destroys(void)
@@ -381,6 +383,32 @@ void raidkon_unified_process_resource_release_handler(zend_object *handler)
 		return;
 	}
 
+	OBJ_RELEASE(handler);
+}
+
+void raidkon_unified_process_resource_release_handler_now(zend_object *handler)
+{
+	zval retval;
+
+	if (!handler) {
+		return;
+	}
+
+	ZVAL_UNDEF(&retval);
+	zend_call_method(
+		handler,
+		handler->ce,
+		NULL,
+		"releaseHandlerResources",
+		sizeof("releaseHandlerResources") - 1,
+		&retval,
+		0,
+		NULL,
+		NULL
+	);
+	if (Z_TYPE(retval) != IS_UNDEF) {
+		zval_ptr_dtor(&retval);
+	}
 	OBJ_RELEASE(handler);
 }
 

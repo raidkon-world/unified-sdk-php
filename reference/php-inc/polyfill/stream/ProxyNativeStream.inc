@@ -52,8 +52,15 @@ final class ProxyNativeStream implements PolyfillStreamInterface, NativeBackedSt
 	public function shouldCloseHandlerWhenResourceCloses(): bool
 	{
 		$meta = $this->polyfillStream();
+		if ($meta !== null) {
+			return $meta->shouldCloseHandlerWhenResourceCloses();
+		}
 
-		return $meta !== null ? $meta->shouldCloseHandlerWhenResourceCloses() : !$this->isClosed();
+		if (\method_exists($this->stream, 'shouldCloseHandlerWhenResourceCloses')) {
+			return $this->stream->shouldCloseHandlerWhenResourceCloses();
+		}
+
+		return !$this->isClosed();
 	}
 
 	public function getWrapperType(): ?string
@@ -255,7 +262,7 @@ final class ProxyNativeStream implements PolyfillStreamInterface, NativeBackedSt
 
 	public function getNativeResource(): mixed
 	{
-		if ($this->stream instanceof NativeBackedStreamInterface) {
+		if ($this->stream instanceof ResourceStream) {
 			return $this->stream->getNativeResource();
 		}
 

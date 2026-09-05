@@ -51,11 +51,15 @@ final class ResourceStream implements StreamInterface, NativeBackedStreamInterfa
 	/** Нативный PHP stream handle: classic {@see \resource} или {@see Resource} (PHP 8.4+). */
 	public static function isPhpStreamHandle(mixed $handle): bool
 	{
-		if (\is_resource($handle)) {
-			return true;
+		if (!\is_resource($handle) && !(\is_object($handle) && $handle instanceof \Resource)) {
+			return false;
 		}
 
-		return \is_object($handle) && $handle instanceof \Resource;
+		try {
+			return \get_resource_type($handle) === 'stream';
+		} catch (\TypeError) {
+			return false;
+		}
 	}
 
 	// --- BaseStreamInterface ---
@@ -75,24 +79,49 @@ final class ResourceStream implements StreamInterface, NativeBackedStreamInterfa
 			return;
 		}
 
-		if (\is_resource($this->unifiedResource)) {
-			\fclose($this->unifiedResource);
-			$this->unifiedResource = null;
-		} elseif (self::isPhpStreamHandle($this->rs)) {
-			\fclose($this->rs);
-		}
 		$this->closed = true;
+		$this->unifiedResource = null;
+
+		$embed = \getenv('EMBED_UFSR_PATH');
+		if (\is_string($embed) && $embed !== ''
+			&& \class_exists(\zetep\codeguard_binary\stream\EmbedProcPipeResource::class)
+		) {
+			\zetep\codeguard_binary\stream\EmbedProcPipeResource::notifyProcStreamUserClosed($this);
+		}
+
+		if (!self::isPhpStreamHandle($this->rs)) {
+			return;
+		}
+
+		try {
+			\fclose($this->rs);
+		} catch (\TypeError) {
+		}
 	}
 
 	public function isClosed(): bool
 	{
-		return $this->closed
-			|| (!\is_resource($this->unifiedResource) && !self::isPhpStreamHandle($this->rs));
+		if ($this->closed) {
+			return true;
+		}
+
+		if (!self::isPhpStreamHandle($this->rs)) {
+			return true;
+		}
+
+		/* proc_open $pipes use getNativeResource(); user fclose there does not call close(). */
+		try {
+			\stream_get_meta_data($this->rs);
+		} catch (\Throwable) {
+			return true;
+		}
+
+		return false;
 	}
 
 	public function shouldCloseHandlerWhenResourceCloses(): bool
 	{
-		return !$this->isClosed();
+		return false;
 	}
 
 	public function getWrapperType(): ?string
@@ -145,6 +174,13 @@ final class ResourceStream implements StreamInterface, NativeBackedStreamInterfa
 		}
 
 		$written = \fwrite($this->rs, $data);
+
+		if ($written !== false && $written > 0) {
+			$embed = \getenv('EMBED_UFSR_PATH');
+			if (\is_string($embed) && $embed !== '' && \function_exists('raidkon\\unified\\polyfill\\stream\\embedPumpStdinRelays')) {
+				\raidkon\unified\polyfill\stream\embedPumpStdinRelays();
+			}
+		}
 
 		return $written === false ? 0 : $written;
 	}
@@ -400,16 +436,15 @@ final class ResourceStream implements StreamInterface, NativeBackedStreamInterfa
 			return $this->unifiedResource;
 		}
 
-		$this->unifiedResource = createResource(ProxyNativeStream::of($this));
+		$this->unifiedResource = createResource($this);
 
 		return \is_resource($this->unifiedResource) ? $this->unifiedResource : null;
 	}
 
-	/** Detach without fclose — pipe already closed by userland or proc_close. */
+	/** Detach without fclose — pipe may still be open in userland after proc_close. */
 	public function release(): void
 	{
 		$this->unifiedResource = null;
-		$this->closed = true;
 	}
 
 	/** @return array<string, mixed> */

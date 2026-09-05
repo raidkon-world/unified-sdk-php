@@ -44,6 +44,8 @@ bool raidkon_exec_php_bridge_eval_is_active(void);
 
 bool raidkon_exec_is_embed_host_env(void);
 
+bool raidkon_exec_proc_open_cwd_is_virtual_mount(const zval *cwd);
+
 void raidkon_exec_reset_embed_epoch_state(void);
 
 /* Documented embed proc epoch boundaries (see embedhost.EpochBoundary in Go). */
@@ -56,6 +58,8 @@ void raidkon_exec_end_embed_request_epoch(void);
 void raidkon_exec_after_native_subprocess_close(void);
 
 bool raidkon_exec_orphan_registry_is_empty(void);
+
+void raidkon_unified_exec_notify_pipe_closed(zend_object *stream);
 
 /* stub-ufsr-prebin: resolve bundle phpbin from EMBED_UFSR_PATH (incl. .tmp work copy). */
 zend_string *raidkon_exec_resolve_launcher_from_embed_ufsr(void);

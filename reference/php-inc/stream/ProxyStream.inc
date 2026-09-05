@@ -8,6 +8,7 @@ if (\class_exists(__NAMESPACE__ . '\\ProxyStream', false)) {
 	return;
 }
 use raidkon\unified\fs\interfaces\StatInfoInterface;
+use raidkon\unified\polyfill\stream\enums\StreamType;
 use raidkon\unified\stream\enums\LockOperation;
 use raidkon\unified\stream\interfaces\StreamInterface;
 
@@ -53,6 +54,16 @@ class ProxyStream implements StreamInterface
 	public static function of(StreamInterface $res): static
 	{
 		return new self($res);
+	}
+
+	public function getInnerStream(): StreamInterface
+	{
+		return $this->rs;
+	}
+
+	public function getStreamType(): StreamType
+	{
+		return $this->rs->getStreamType();
 	}
 
 	/**

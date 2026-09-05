@@ -9,6 +9,7 @@
 #include "stream_classes.h"
 #include "stream_interfaces.h"
 #include "stream_enums.h"
+#include "stream_ops.h"
 #include "../spl/exceptions.h"
 
 #include <string.h>
@@ -30,6 +31,24 @@ static zend_object_handlers raidkon_proxy_stream_handlers;
 static inline raidkon_proxy_stream_object *raidkon_proxy_stream_from_obj(zend_object *obj)
 {
 	return (raidkon_proxy_stream_object *)((char *)obj - XtOffsetOf(raidkon_proxy_stream_object, std));
+}
+
+static bool raidkon_proxy_inner_is_embed_os_proc_pipe(raidkon_proxy_stream_object *intern)
+{
+	if (!intern || Z_TYPE(intern->rs) != IS_OBJECT) {
+		return 0;
+	}
+
+	return raidkon_unified_stream_handler_is_embed_os_proc_pipe_object(Z_OBJ(intern->rs));
+}
+
+static void raidkon_proxy_maybe_pump_embed_stdin_relays(raidkon_proxy_stream_object *intern)
+{
+	if (!raidkon_proxy_inner_is_embed_os_proc_pipe(intern)) {
+		return;
+	}
+
+	raidkon_unified_stream_embed_pump_stdin_relays();
 }
 
 static void raidkon_proxy_stream_free_obj(zend_object *object)
@@ -274,6 +293,9 @@ static zend_long raidkon_proxy_write_inner(raidkon_proxy_stream_object *intern, 
 	if (Z_TYPE(ret) == IS_LONG) {
 		zend_long written = Z_LVAL(ret);
 		zval_ptr_dtor(&ret);
+		if (written > 0) {
+			raidkon_proxy_maybe_pump_embed_stdin_relays(intern);
+		}
 		return written;
 	}
 	zval_ptr_dtor(&ret);
@@ -318,6 +340,9 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_proxy_bool, 0, 0, _IS_BO
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_raidkon_proxy_getUri, 0, 0, MAY_BE_STRING|MAY_BE_NULL)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_proxy_getMode, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_proxy_read, 0, 1, IS_STRING, 0)
@@ -520,6 +545,22 @@ static PHP_METHOD(ProxyStream, getUri)
 	}
 }
 
+static PHP_METHOD(ProxyStream, getMode)
+{
+	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(ZEND_THIS));
+	zval ret, arg1, arg2;
+
+	ZVAL_UNDEF(&arg1);
+	ZVAL_UNDEF(&arg2);
+	raidkon_proxy_call_rs(intern, "getMode", &ret, 0, &arg1, &arg2);
+	if (Z_TYPE(ret) == IS_STRING) {
+		RETVAL_COPY_VALUE(&ret);
+	} else {
+		zval_ptr_dtor(&ret);
+		RETURN_EMPTY_STRING();
+	}
+}
+
 static PHP_METHOD(ProxyStream, read)
 {
 	zend_long length;
@@ -609,6 +650,8 @@ static PHP_METHOD(ProxyStream, write)
 			);
 			RETURN_THROWS();
 		}
+
+		raidkon_proxy_maybe_pump_embed_stdin_relays(intern);
 
 		RETURN_LONG((zend_long) input_len);
 	}
@@ -1103,11 +1146,40 @@ static PHP_METHOD(SocketProxyStream, enableCrypto)
 	RETURN_BOOL(Z_TYPE(ret) == IS_TRUE);
 }
 
+static PHP_METHOD(ProxyStream, getInnerStream)
+{
+	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(getThis()));
+
+	if (Z_TYPE(intern->rs) == IS_OBJECT) {
+		RETURN_OBJ_COPY(Z_OBJ(intern->rs));
+	}
+
+	RETURN_NULL();
+}
+
+static PHP_METHOD(ProxyStream, getStreamType)
+{
+	raidkon_proxy_stream_object *intern = raidkon_proxy_stream_from_obj(Z_OBJ_P(ZEND_THIS));
+	zval ret, arg1, arg2;
+
+	ZVAL_UNDEF(&arg1);
+	ZVAL_UNDEF(&arg2);
+	raidkon_proxy_call_rs(intern, "getStreamType", &ret, 0, &arg1, &arg2);
+	if (Z_TYPE(ret) == IS_OBJECT) {
+		RETVAL_COPY_VALUE(&ret);
+	} else {
+		zval_ptr_dtor(&ret);
+		RETURN_NULL();
+	}
+}
+
 static const zend_function_entry raidkon_unified_proxy_stream_methods[] = {
 	PHP_ME(ProxyStream, __construct, arginfo_raidkon_proxy_stream_construct, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, createWrite, arginfo_raidkon_proxy_stream_createWrite, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	PHP_ME(ProxyStream, createRead, arginfo_raidkon_proxy_stream_createRead, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	PHP_ME(ProxyStream, of, arginfo_raidkon_proxy_stream_of, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	PHP_ME(ProxyStream, getInnerStream, arginfo_raidkon_proxy_void, ZEND_ACC_PUBLIC)
+	PHP_ME(ProxyStream, getStreamType, arginfo_raidkon_socket_getStreamType, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, overrideOnWrite, arginfo_raidkon_proxy_overrideOnWrite, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, overrideOnRead, arginfo_raidkon_proxy_overrideOnRead, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, overrideOnClose, arginfo_raidkon_proxy_overrideOnClose, ZEND_ACC_PUBLIC)
@@ -1115,6 +1187,7 @@ static const zend_function_entry raidkon_unified_proxy_stream_methods[] = {
 	PHP_ME(ProxyStream, isClosed, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, shouldCloseHandlerWhenResourceCloses, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, getUri, arginfo_raidkon_proxy_getUri, ZEND_ACC_PUBLIC)
+	PHP_ME(ProxyStream, getMode, arginfo_raidkon_proxy_getMode, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, read, arginfo_raidkon_proxy_read, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, write, arginfo_raidkon_proxy_write, ZEND_ACC_PUBLIC)
 	PHP_ME(ProxyStream, eof, arginfo_raidkon_proxy_bool, ZEND_ACC_PUBLIC)
@@ -1161,6 +1234,23 @@ static const zend_function_entry raidkon_unified_socket_proxy_stream_methods[] =
 	PHP_ME(SocketProxyStream, enableCrypto, arginfo_raidkon_socket_enableCrypto, ZEND_ACC_PUBLIC)
 	PHP_FE_END
 };
+
+zend_object *raidkon_unified_proxy_stream_inner_handler(zend_object *handler)
+{
+	raidkon_proxy_stream_object *proxy;
+
+	if (!handler || !raidkon_unified_proxy_stream_ce
+		|| !instanceof_function(handler->ce, raidkon_unified_proxy_stream_ce)) {
+		return NULL;
+	}
+
+	proxy = raidkon_proxy_stream_from_obj(handler);
+	if (Z_TYPE(proxy->rs) != IS_OBJECT) {
+		return NULL;
+	}
+
+	return Z_OBJ(proxy->rs);
+}
 
 void raidkon_unified_stream_proxy_minit(void)
 {

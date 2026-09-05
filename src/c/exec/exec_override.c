@@ -75,21 +75,6 @@ static bool raidkon_unified_exec_override_is_embed_host(void)
 	return embed && embed[0] != '\0';
 }
 
-static bool raidkon_unified_exec_proc_open_cwd_is_virtual_mount(const zval *cwd)
-{
-	zval handler;
-
-	if (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0) {
-		return 0;
-	}
-
-	raidkon_fs_handler_resolve_present(Z_STR_P(cwd), &handler);
-	bool native = raidkon_fs_handler_is_native_zval(&handler);
-	zval_ptr_dtor(&handler);
-
-	return !native;
-}
-
 static void raidkon_unified_exec_proc_open_apply_quiet_ini(
 	INTERNAL_FUNCTION_PARAMETERS,
 	uint32_t num_args
@@ -139,7 +124,7 @@ static void raidkon_unified_exec_proc_open_passthrough_orig(
 	if (num_args >= 4 && orig_handler) {
 		zval *cwd_arg = ZEND_CALL_ARG(execute_data, 4);
 
-		if (raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+		if (raidkon_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
 			zval saved;
 
 			ZVAL_COPY(&saved, cwd_arg);
@@ -175,6 +160,16 @@ static void raidkon_unified_exec_proc_close_passthrough_orig(
 	}
 }
 
+static void raidkon_unified_exec_null_closed_process_arg(zval *process)
+{
+	if (!process || Z_TYPE_P(process) == IS_NULL) {
+		return;
+	}
+
+	/* Do not dtor: unified destroy may have already list_closed this handle. */
+	ZVAL_NULL(process);
+}
+
 static void raidkon_unified_exec_manifest_dispatch(
 	INTERNAL_FUNCTION_PARAMETERS,
 	const char *internal,
@@ -199,13 +194,22 @@ static void raidkon_unified_exec_manifest_dispatch(
 				raidkon_exec_dispatch_proc_get_status_zval(arg1, return_value);
 				return;
 			}
-			if (strcmp(internal, "proc_close") == 0 || strcmp(internal, "proc_terminate") == 0) {
+			if (strcmp(internal, "proc_close") == 0) {
+				if (raidkon_unified_exec_forward_proc_close(arg1, return_value) == SUCCESS) {
+					raidkon_unified_exec_null_closed_process_arg(arg1);
+					return;
+				}
+				if (EG(exception)) {
+					RETURN_THROWS();
+				}
+				/* Polyfill missing: fall through to manifest / orig below. */
+			} else if (strcmp(internal, "proc_terminate") == 0) {
 				zval php_args;
 
 				array_init(&php_args);
 				Z_TRY_ADDREF_P(arg1);
 				add_next_index_zval(&php_args, arg1);
-				if (strcmp(internal, "proc_terminate") == 0 && num_args >= 2) {
+				if (num_args >= 2) {
 					zval *arg2 = ZEND_CALL_ARG(execute_data, 2);
 
 					if (arg2) {
@@ -229,13 +233,18 @@ static void raidkon_unified_exec_manifest_dispatch(
 			if (num_args >= 4) {
 				cwd_arg = ZEND_CALL_ARG(execute_data, 4);
 			}
-			if (!cwd_arg || !raidkon_unified_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
+			if (!cwd_arg || !raidkon_exec_proc_open_cwd_is_virtual_mount(cwd_arg)) {
 				raidkon_unified_exec_proc_open_apply_quiet_ini(INTERNAL_FUNCTION_PARAM_PASSTHRU, num_args);
 				raidkon_unified_exec_proc_open_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
 				return;
 			}
 		} else if (strcmp(internal, "proc_close") == 0) {
 			raidkon_unified_exec_proc_close_passthrough_orig(INTERNAL_FUNCTION_PARAM_PASSTHRU, orig_handler);
+			if (num_args >= 1) {
+				zval *process_arg = ZEND_CALL_ARG(execute_data, 1);
+
+				raidkon_unified_exec_null_closed_process_arg(process_arg);
+			}
 			return;
 		} else if (orig_handler) {
 			orig_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU);
@@ -247,6 +256,20 @@ static void raidkon_unified_exec_manifest_dispatch(
 
 	if (strcmp(internal, "proc_open") == 0) {
 		raidkon_unified_exec_proc_open_apply_quiet_ini(INTERNAL_FUNCTION_PARAM_PASSTHRU, num_args);
+	}
+
+	if (strcmp(internal, "proc_close") == 0 && num_args >= 1) {
+		zval *process_arg = ZEND_CALL_ARG(execute_data, 1);
+
+		if (process_arg && raidkon_unified_process_resource_is(process_arg)) {
+			if (raidkon_unified_exec_forward_proc_close(process_arg, return_value) == SUCCESS) {
+				raidkon_unified_exec_null_closed_process_arg(process_arg);
+				return;
+			}
+			if (EG(exception)) {
+				RETURN_THROWS();
+			}
+		}
 	}
 
 	zval php_args;
@@ -270,11 +293,18 @@ static void raidkon_unified_exec_manifest_dispatch(
 		} else {
 			RETURN_FALSE;
 		}
-	} else if (strcmp(internal, "proc_open") == 0
-		&& getenv("RCG_EMBED_PROC_DIAG")
-		&& strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
-	) {
-		fprintf(stderr, "[embed] invoke_meta_forward proc_open SUCCESS\n");
+	} else {
+		if (strcmp(internal, "proc_close") == 0 && num_args >= 1) {
+			zval *process_arg = ZEND_CALL_ARG(execute_data, 1);
+
+			raidkon_unified_exec_null_closed_process_arg(process_arg);
+		}
+		if (strcmp(internal, "proc_open") == 0
+			&& getenv("RCG_EMBED_PROC_DIAG")
+			&& strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0
+		) {
+			fprintf(stderr, "[embed] invoke_meta_forward proc_open SUCCESS\n");
+		}
 	}
 
 	zval_ptr_dtor(&php_args);

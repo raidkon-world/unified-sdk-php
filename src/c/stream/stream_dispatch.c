@@ -27,6 +27,8 @@ static zend_result raidkon_unified_stream_call_internal(
 		for (uint32_t i = 0; i < num_args; i++) {
 			if (Z_TYPE(args[i]) == IS_RESOURCE && Z_RES(args[i]) != NULL) {
 				GC_ADDREF(Z_RES(args[i]));
+			} else if (Z_TYPE(args[i]) == IS_OBJECT) {
+				GC_ADDREF(Z_OBJ(args[i]));
 			}
 			zval_ptr_dtor(&args[i]);
 		}

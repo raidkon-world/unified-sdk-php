@@ -4,11 +4,13 @@
 
 #include "exec_helpers.h"
 #include "process_resource.h"
+#include "../fs/api.h"
+#include "../fs/mount_registry.h"
+#include "../fs/ufsr/ufsr_internal.h"
 #include "../raidkon_php_compat.h"
 #include "../stream/stream_internal.h"
+#include "ext/standard/php_filestat.h"
 
-#include <dlfcn.h>
-#include <sys/stat.h>
 #include <string.h>
 
 typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
@@ -36,6 +38,41 @@ bool raidkon_exec_is_embed_host_env(void)
 	const char *embed = getenv("EMBED_UFSR_PATH");
 
 	return embed != NULL && embed[0] != '\0';
+}
+
+bool raidkon_exec_proc_open_cwd_is_virtual_mount(const zval *cwd)
+{
+	zval handler;
+	const char *primary;
+	size_t primary_len;
+	size_t cwd_len;
+
+	if (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0) {
+		return 0;
+	}
+
+	if (raidkon_mount_cwd_under_primary(cwd)) {
+		return 1;
+	}
+
+	primary = raidkon_mount_registry_primary();
+	if (primary) {
+		primary_len = strlen(primary);
+		cwd_len = Z_STRLEN_P(cwd);
+		/* stub-ufsr: proc_open cwd may be /container while EMBED_MOUNT=/container/app. */
+		if (cwd_len <= primary_len
+			&& memcmp(primary, Z_STRVAL_P(cwd), cwd_len) == 0
+			&& (cwd_len == primary_len || primary[cwd_len] == '/')
+		) {
+			return 1;
+		}
+	}
+
+	raidkon_fs_handler_resolve_present(Z_STR_P(cwd), &handler);
+	bool native = raidkon_fs_handler_is_native_zval(&handler);
+	zval_ptr_dtor(&handler);
+
+	return !native;
 }
 
 void raidkon_exec_drain_deferred_php_shutdowns(void)
@@ -87,6 +124,13 @@ void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases)
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
 	}
+
+	/* Mount-cwd subprocess epochs can desync UFSR index/clusters for the embed host even
+	 * while php_bridge_eval is active (P8/P10 proc_close + stat path). */
+	raidkon_ufsr_recover_all_after_embed_proc_epoch();
+	if (!raidkon_exec_php_bridge_eval_is_active()) {
+		php_clear_stat_cache(1, NULL, 0);
+	}
 }
 
 void raidkon_exec_end_embed_request_epoch(void)
@@ -121,8 +165,14 @@ void raidkon_exec_reset_embed_epoch_state(void)
 		return;
 	}
 
-	if (raidkon_exec_call_static(embed_executer_ce, "resetStreamSelectState", NULL, 0, &ret) == SUCCESS) {
-		zval_ptr_dtor(&ret);
+	{
+		const char *reset_method = raidkon_exec_php_bridge_eval_is_active()
+			? "resetStreamSelectStateAfterProcClose"
+			: "resetStreamSelectState";
+
+		if (raidkon_exec_call_static(embed_executer_ce, reset_method, NULL, 0, &ret) == SUCCESS) {
+			zval_ptr_dtor(&ret);
+		}
 	}
 }
 

@@ -224,6 +224,40 @@ bool raidkon_unified_fs_func_has_second_path_arg(const char *internal)
 		|| strcmp(internal, "symlink") == 0;
 }
 
+static bool raidkon_unified_fs_path_has_dot_segments(const char *path, size_t len)
+{
+	if (!path || len < 2) {
+		return 0;
+	}
+
+	for (size_t i = 0; i + 1 < len; i++) {
+		if (path[i] != '/') {
+			continue;
+		}
+		if (path[i + 1] == '.') {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+static void raidkon_unified_fs_collapse_mount_path_slot(zval *arg)
+{
+	zend_string *norm;
+
+	if (Z_TYPE_P(arg) != IS_STRING || Z_STRLEN_P(arg) == 0) {
+		return;
+	}
+	if (!raidkon_unified_fs_path_has_dot_segments(Z_STRVAL_P(arg), Z_STRLEN_P(arg))) {
+		return;
+	}
+
+	norm = raidkon_fs_normalize_mount_path(Z_STR_P(arg));
+	zval_ptr_dtor(arg);
+	ZVAL_STR(arg, norm);
+}
+
 static void raidkon_unified_fs_resolve_path_slot(zval *arg)
 {
 	zval resolved;
@@ -234,16 +268,17 @@ static void raidkon_unified_fs_resolve_path_slot(zval *arg)
 	if (Z_STRLEN_P(arg) == 0) {
 		return;
 	}
-	if (raidkon_unified_fs_alias_resolve_zstr(Z_STR_P(arg), &resolved) != SUCCESS) {
-		return;
+	if (raidkon_unified_fs_alias_resolve_zstr(Z_STR_P(arg), &resolved) == SUCCESS) {
+		if (Z_TYPE(resolved) != IS_STRING) {
+			zval_ptr_dtor(&resolved);
+			return;
+		}
+		zval_ptr_dtor(arg);
+		ZVAL_COPY_VALUE(arg, &resolved);
+		ZVAL_UNDEF(&resolved);
 	}
-	if (Z_TYPE(resolved) != IS_STRING) {
-		zval_ptr_dtor(&resolved);
-		return;
-	}
-	zval_ptr_dtor(arg);
-	ZVAL_COPY_VALUE(arg, &resolved);
-	ZVAL_UNDEF(&resolved);
+
+	raidkon_unified_fs_collapse_mount_path_slot(arg);
 }
 
 void raidkon_unified_fs_resolve_path_slots(zval *base, uint32_t path_slots)

@@ -80,6 +80,7 @@ static char *raidkon_fs_collapse_path_dup(const char *path)
 	bool absolute;
 	char *suffix_copy;
 	char *token;
+	char *saveptr = NULL;
 	char *parts[512];
 	size_t part_count = 0;
 	char *out_buf;
@@ -108,21 +109,21 @@ static char *raidkon_fs_collapse_path_dup(const char *path)
 
 	absolute = (path_body[0] == '/');
 	suffix_copy = estrdup(absolute ? path_body + 1 : path_body);
-	token = strtok(suffix_copy, "/");
+	token = strtok_r(suffix_copy, "/", &saveptr);
 	while (token != NULL && part_count < 512) {
 		if (strcmp(token, ".") == 0 || token[0] == '\0') {
-			token = strtok(NULL, "/");
+			token = strtok_r(NULL, "/", &saveptr);
 			continue;
 		}
 		if (strcmp(token, "..") == 0) {
 			if (part_count > 0) {
 				part_count--;
 			}
-			token = strtok(NULL, "/");
+			token = strtok_r(NULL, "/", &saveptr);
 			continue;
 		}
 		parts[part_count++] = token;
-		token = strtok(NULL, "/");
+		token = strtok_r(NULL, "/", &saveptr);
 	}
 
 	/* Collapse never grows the path; one byte for NUL. */

@@ -232,6 +232,7 @@ bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size);
 void raidkon_ufsr_image_sync(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_flock(raidkon_ufsr_image_object *img, int operation);
 void raidkon_ufsr_image_close(raidkon_ufsr_image_object *img);
+bool raidkon_ufsr_image_ensure_open(raidkon_ufsr_image_object *img);
 
 /* superblock / clusters */
 bool raidkon_ufsr_superblock_read(raidkon_ufsr_image_object *img, raidkon_ufsr_superblock_t *out);
@@ -624,8 +625,9 @@ zval *raidkon_ufsr_clusters_to_zval(const raidkon_ufsr_clusters_t *clusters, zva
 void raidkon_ufsr_register_format_classes(void);
 void raidkon_ufsr_register_image_class(void);
 void raidkon_ufsr_register_fs_class(void);
-void raidkon_ufsr_register_fs_class(void);
 void raidkon_ufsr_attach_fs_interface(void);
+void raidkon_ufsr_recover_all_after_embed_proc_epoch(void);
+void raidkon_ufsr_fs_live_mshutdown(void);
 void raidkon_ufsr_minit(void);
 void raidkon_ufsr_mshutdown(void);
 bool raidkon_ufsr_mutator_write_file_content(

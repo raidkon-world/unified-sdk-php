@@ -14,6 +14,8 @@
 #include "stream_ops.h"
 #include "../bootstrap.h"
 
+#include <string.h>
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_polyfill_stream_create_resource, 0, 1, IS_RESOURCE, 0)
 	ZEND_ARG_TYPE_INFO(0, stream, IS_OBJECT, 0)
 ZEND_END_ARG_INFO()
@@ -35,6 +37,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_create_resource)
 		RETURN_THROWS();
 	}
 
+	if (raidkon_unified_resource_stream_return_cached_unified(handler, return_value)) {
+		return;
+	}
+
+	raidkon_unified_stream_prepare_embed_pipe_resource(handler);
+
 	stream = raidkon_unified_stream_create(handler);
 	if (!stream) {
 		zend_throw_error(NULL,
@@ -43,6 +51,43 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_create_resource)
 	}
 
 	php_stream_to_zval(stream, return_value);
+	raidkon_unified_resource_stream_cache_unified(handler, return_value);
+	if (raidkon_unified_stream_is_embed_os_proc_pipe_stream(stream)) {
+		raidkon_unified_embed_proc_pipe_register_unified(return_value, handler);
+	}
+}
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_raidkon_unified_polyfill_stream_get_handler_from_resource, 0, 1, MAY_BE_OBJECT|MAY_BE_NULL)
+	ZEND_ARG_TYPE_INFO(0, stream, IS_RESOURCE, 0)
+ZEND_END_ARG_INFO()
+
+PHP_FUNCTION(raidkon_unified_polyfill_stream_get_handler_from_resource)
+{
+	zval *res;
+	php_stream *stream;
+	zend_object *handler;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_RESOURCE(res)
+	ZEND_PARSE_PARAMETERS_END();
+
+	stream = (php_stream *) zend_fetch_resource2_ex(
+		res,
+		"stream",
+		php_file_le_stream(),
+		php_file_le_pstream()
+	);
+	if (!stream || !stream->ops || !stream->ops->label
+		|| strcmp(stream->ops->label, "raidkon unified") != 0) {
+		RETURN_NULL();
+	}
+
+	handler = raidkon_unified_stream_handler_object(stream);
+	if (!handler) {
+		RETURN_NULL();
+	}
+
+	RETURN_OBJ_COPY(handler);
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_stream_native, 0, 2, IS_MIXED, 1)
@@ -94,6 +139,12 @@ static const zend_function_entry raidkon_unified_stream_functions[] = {
 		createResource,
 		zif_raidkon_unified_polyfill_stream_create_resource,
 		arginfo_raidkon_unified_polyfill_stream_create_resource
+	)
+	ZEND_NS_NAMED_FE(
+		"raidkon\\unified\\polyfill\\stream",
+		getHandlerFromResource,
+		zif_raidkon_unified_polyfill_stream_get_handler_from_resource,
+		arginfo_raidkon_unified_polyfill_stream_get_handler_from_resource
 	)
 	ZEND_FE(raidkon_unified_stream_native, arginfo_raidkon_unified_stream_native)
 	ZEND_FE_END

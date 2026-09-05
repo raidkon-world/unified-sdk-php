@@ -63,6 +63,13 @@ static void raidkon_unified_stream_select_override(INTERNAL_FUNCTION_PARAMETERS)
 	zif_raidkon_unified_polyfill_stream_stream_select(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
+extern void zif_raidkon_unified_polyfill_stream_fclose(INTERNAL_FUNCTION_PARAMETERS);
+
+static void raidkon_unified_fclose_override(INTERNAL_FUNCTION_PARAMETERS)
+{
+	zif_raidkon_unified_polyfill_stream_fclose(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
 #define RAIDKON_STREAM_OVERRIDE_SETUP(name) \
 	raidkon_unified_stream_override_internal_handler( \
 		#name, sizeof(#name) - 1, \

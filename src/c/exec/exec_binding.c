@@ -12,6 +12,8 @@
 
 #include "php.h"
 #include "exec_internal.h"
+#include "../fs/ufsr/ufsr_internal.h"
+#include "ext/standard/php_filestat.h"
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_exec_native, 0, 2, IS_MIXED, 1)
 	ZEND_ARG_TYPE_INFO(0, internal, IS_STRING, 0)
@@ -57,8 +59,20 @@ PHP_FUNCTION(raidkon_unified_exec_native)
 	}
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_exec_recover_embed_host_fs_state, 0, 0, IS_VOID, 0)
+ZEND_END_ARG_INFO()
+
+PHP_FUNCTION(raidkon_unified_exec_recover_embed_host_fs_state)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	raidkon_ufsr_recover_all_after_embed_proc_epoch();
+	php_clear_stat_cache(1, NULL, 0);
+}
+
 static const zend_function_entry raidkon_unified_exec_functions[] = {
 	ZEND_FE(raidkon_unified_exec_native, arginfo_raidkon_unified_exec_native)
+	ZEND_FE(raidkon_unified_exec_recover_embed_host_fs_state, arginfo_raidkon_unified_exec_recover_embed_host_fs_state)
 	ZEND_FE_END
 };
 

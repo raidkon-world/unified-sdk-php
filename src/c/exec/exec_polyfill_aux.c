@@ -9,6 +9,7 @@
 #include "../stream/stream_classes.h"
 #include "../stream/stream_interfaces.h"
 #include "exec_polyfill_aux.h"
+#include "../fs/mount_registry.h"
 #include "exec_helpers.h"
 #include "exec_models.h"
 #include "exec_process.h"
@@ -18,8 +19,6 @@
 #include "process_resource.h"
 
 #include <string.h>
-
-extern zend_class_entry *raidkon_unified_exec_native_class_ce;
 
 zend_class_entry *raidkon_unified_exec_native_proxy_ce;
 zend_class_entry *raidkon_unified_exec_native_proc_handle_ce;
@@ -69,34 +68,11 @@ static zend_bool raidkon_exec_is_native_proc_resource(zval *native)
 
 static zend_result raidkon_exec_native_invoke(const char *internal, zval *args, uint32_t num_args, zval *return_value)
 {
-	if (!raidkon_unified_exec_native_class_ce) {
+	if (!internal || !return_value) {
 		return FAILURE;
 	}
 
-	{
-		zval call_args[2], arr;
-		uint32_t i;
-
-		array_init(&arr);
-		for (i = 0; i < num_args; i++) {
-			if (Z_ISREF(args[i])) {
-				add_next_index_zval(&arr, &args[i]);
-			} else {
-				add_next_index_zval(&arr, &args[i]);
-			}
-		}
-		ZVAL_STRING(&call_args[0], internal);
-		ZVAL_COPY_VALUE(&call_args[1], &arr);
-		if (raidkon_exec_call_static(raidkon_unified_exec_native_class_ce, "call", call_args, 2, return_value) != SUCCESS) {
-			zval_ptr_dtor(&call_args[0]);
-			zval_ptr_dtor(&call_args[1]);
-			return FAILURE;
-		}
-		zval_ptr_dtor(&call_args[0]);
-		zval_ptr_dtor(&call_args[1]);
-	}
-
-	return EG(exception) ? FAILURE : SUCCESS;
+	return raidkon_unified_exec_native_call(internal, args, num_args, return_value);
 }
 
 static zend_object *raidkon_exec_resource_stream_of(zval *handle)
@@ -577,7 +553,7 @@ PHP_METHOD(NativeProxy, run)
 		zval *cwd = raidkon_exec_read_property(option, "cwd");
 		zval *env = raidkon_exec_read_property(option, "env");
 
-		if (cwd && Z_TYPE_P(cwd) != IS_NULL) {
+		if (cwd && Z_TYPE_P(cwd) != IS_NULL && !raidkon_exec_proc_open_cwd_is_virtual_mount(cwd)) {
 			ZVAL_COPY(&native_args[3], cwd);
 		} else {
 			ZVAL_NULL(&native_args[3]);
@@ -1042,6 +1018,28 @@ static const zend_function_entry raidkon_exec_popen_registry_methods[] = {
 bool raidkon_exec_orphan_registry_is_empty(void)
 {
 	return zend_hash_num_elements(&raidkon_exec_orphan_registry) == 0;
+}
+
+void raidkon_unified_exec_notify_pipe_closed(zend_object *stream)
+{
+	static zend_class_entry *registry_ce = NULL;
+	zval args[1], ret;
+
+	if (!stream) {
+		return;
+	}
+
+	if (!registry_ce) {
+		registry_ce = raidkon_exec_lookup_class("raidkon\\unified\\polyfill\\exec\\ProcPipeOrphanRegistry");
+	}
+	if (!registry_ce) {
+		return;
+	}
+
+	ZVAL_OBJ_COPY(&args[0], stream);
+	raidkon_exec_call_static(registry_ce, "notifyPipeClosed", args, 1, &ret);
+	zval_ptr_dtor(&args[0]);
+	zval_ptr_dtor(&ret);
 }
 
 void raidkon_unified_exec_orphan_hooks_only(zend_object *process)

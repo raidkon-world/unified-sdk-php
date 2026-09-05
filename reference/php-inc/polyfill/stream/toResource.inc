@@ -12,6 +12,8 @@ use raidkon\unified\polyfill\stream\interfaces\DirectoryStreamInterface;
 use raidkon\unified\stream\interfaces\StreamInterface;
 use raidkon\unified\polyfill\stream\interfaces\NativeBackedStreamInterface;
 use raidkon\unified\polyfill\stream\ResourceStream;
+use raidkon\unified\polyfill\stream\ProxyNativeStream;
+use raidkon\unified\stream\ProxyStream;
 
 use function raidkon\unified\polyfill\stream\createResource;
 
@@ -26,8 +28,16 @@ function toResource(mixed $res): mixed
 		return $res;
 	}
 
+	if ($res instanceof ResourceStream) {
+		return createResource($res);
+	}
+
 	if ($res instanceof NativeBackedStreamInterface) {
 		return $res->getNativeResource();
+	}
+
+	if ($res instanceof ProxyStream) {
+		return createResource(ProxyNativeStream::of($res));
 	}
 
 	if ($res instanceof StreamInterface) {

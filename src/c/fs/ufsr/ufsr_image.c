@@ -67,6 +67,25 @@ void raidkon_ufsr_image_close(raidkon_ufsr_image_object *img)
 	img->stream = NULL;
 }
 
+bool raidkon_ufsr_image_ensure_open(raidkon_ufsr_image_object *img)
+{
+	const char *mode;
+
+	if (!img) {
+		return 0;
+	}
+	if (img->stream) {
+		return 1;
+	}
+	if (!img->path) {
+		return 0;
+	}
+	mode = img->writable ? "c+b" : "rb";
+	img->stream = php_stream_open_wrapper(ZSTR_VAL(img->path), mode, REPORT_ERRORS, NULL);
+
+	return img->stream != NULL;
+}
+
 static bool raidkon_ufsr_image_fd(raidkon_ufsr_image_object *img, int *out_fd)
 {
 	php_socket_t fd;
