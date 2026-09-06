@@ -55,6 +55,10 @@ void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases);
 
 void raidkon_exec_end_embed_request_epoch(void);
 
+void raidkon_exec_request_ufsr_recover_after_embed_proc_epoch(void);
+
+void raidkon_exec_drain_deferred_ufsr_recover(void);
+
 void raidkon_exec_after_native_subprocess_close(void);
 
 bool raidkon_exec_orphan_registry_is_empty(void);

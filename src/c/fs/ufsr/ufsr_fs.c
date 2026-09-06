@@ -12,6 +12,7 @@
 #include "Zend/zend_interfaces.h"
 #include "../../raidkon_php_compat.h"
 #include "ext/hash/php_hash.h"
+#include <dlfcn.h>
 #include <string.h>
 
 zend_class_entry *raidkon_ufsr_fs_ce;
@@ -179,7 +180,7 @@ static void raidkon_ufsr_fs_recover_object(raidkon_ufsr_fs_object *fs)
 	raidkon_ufsr_fs_maybe_refresh_size(fs);
 }
 
-void raidkon_ufsr_recover_all_after_embed_proc_epoch(void)
+void raidkon_ufsr_recover_all_after_embed_proc_epoch_impl(void)
 {
 	for (size_t i = 0; i < raidkon_ufsr_fs_live_count; i++) {
 		zend_object *obj = raidkon_ufsr_fs_live[i];
@@ -189,6 +190,28 @@ void raidkon_ufsr_recover_all_after_embed_proc_epoch(void)
 		}
 		raidkon_ufsr_fs_recover_object(raidkon_ufsr_fs_from_obj(obj));
 	}
+}
+
+void raidkon_ufsr_recover_all_after_embed_proc_epoch(void)
+{
+	typedef int (*eval_active_fn)(void);
+	typedef void (*defer_request_fn)(void);
+	static eval_active_fn eval_active = NULL;
+	static defer_request_fn defer_request = NULL;
+	static int resolved = 0;
+
+	if (!resolved) {
+		eval_active = (eval_active_fn) dlsym(RTLD_DEFAULT, "php_bridge_eval_is_active");
+		defer_request = (defer_request_fn) dlsym(RTLD_DEFAULT, "raidkon_exec_request_ufsr_recover_after_embed_proc_epoch");
+		resolved = 1;
+	}
+
+	if (eval_active && eval_active() && defer_request) {
+		defer_request();
+		return;
+	}
+
+	raidkon_ufsr_recover_all_after_embed_proc_epoch_impl();
 }
 
 void raidkon_ufsr_fs_live_mshutdown(void)

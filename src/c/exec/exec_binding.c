@@ -12,6 +12,7 @@
 
 #include "php.h"
 #include "exec_internal.h"
+#include "exec_helpers.h"
 #include "../fs/ufsr/ufsr_internal.h"
 #include "ext/standard/php_filestat.h"
 
@@ -66,8 +67,10 @@ PHP_FUNCTION(raidkon_unified_exec_recover_embed_host_fs_state)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	raidkon_ufsr_recover_all_after_embed_proc_epoch();
-	php_clear_stat_cache(1, NULL, 0);
+	raidkon_exec_request_ufsr_recover_after_embed_proc_epoch();
+	if (!raidkon_exec_php_bridge_eval_is_active()) {
+		php_clear_stat_cache(1, NULL, 0);
+	}
 }
 
 static const zend_function_entry raidkon_unified_exec_functions[] = {

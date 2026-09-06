@@ -489,7 +489,7 @@ void raidkon_exec_deliver_deferred_embed_command_starts(void)
 	zval_ptr_dtor(&ret);
 
 	/* Nested EmbedRunner eval can desync UFSR index/clusters on the embed host. */
-	raidkon_ufsr_recover_all_after_embed_proc_epoch();
+	raidkon_exec_request_ufsr_recover_after_embed_proc_epoch();
 }
 
 void raidkon_exec_flush_pending_stream_select_stdin(void)

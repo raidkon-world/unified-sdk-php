@@ -627,6 +627,7 @@ void raidkon_ufsr_register_image_class(void);
 void raidkon_ufsr_register_fs_class(void);
 void raidkon_ufsr_attach_fs_interface(void);
 void raidkon_ufsr_recover_all_after_embed_proc_epoch(void);
+void raidkon_ufsr_recover_all_after_embed_proc_epoch_impl(void);
 void raidkon_ufsr_fs_live_mshutdown(void);
 void raidkon_ufsr_minit(void);
 void raidkon_ufsr_mshutdown(void);
