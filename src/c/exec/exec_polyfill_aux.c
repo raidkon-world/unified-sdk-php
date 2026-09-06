@@ -1133,7 +1133,10 @@ PHP_METHOD(ProcPipeOrphanRegistry, retain)
 	} ZEND_HASH_FOREACH_END();
 
 	if (zend_hash_num_elements(Z_ARRVAL(open)) == 0) {
-		raidkon_unified_exec_orphan_hooks_only(process);
+		/* defer onOrphanPipesReleased/detach until post-eval (open=0 armOrphan SIGSEGV). */
+		if (!raidkon_exec_php_bridge_eval_is_active()) {
+			raidkon_unified_exec_orphan_hooks_only(process);
+		}
 		zval_ptr_dtor(&open);
 		return;
 	}
