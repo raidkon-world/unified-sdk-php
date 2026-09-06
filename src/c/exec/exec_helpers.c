@@ -135,11 +135,6 @@ void raidkon_exec_drain_deferred_ufsr_recover(void)
 	php_clear_stat_cache(1, NULL, 0);
 }
 
-static void raidkon_exec_reset_embed_epoch_c_state(void)
-{
-	raidkon_unified_stream_select_embed_force_reset();
-}
-
 void raidkon_exec_begin_embed_proc_epoch(void)
 {
 	/* During php_bridge_eval only reset stream_select; shutdown drain is post-eval. */
@@ -155,29 +150,24 @@ void raidkon_exec_begin_embed_proc_epoch(void)
 
 void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases)
 {
-	/* Always force_reset at proc_close (safe during php_bridge_eval; does not drain nested evals). */
-	/* Handler release flush is unsafe during php_bridge_eval (orphan bridge still live). */
-	if (flush_handler_releases && !raidkon_exec_php_bridge_eval_is_active()) {
-		raidkon_unified_process_resource_flush_deferred_handler_releases();
-	}
 	if (raidkon_exec_php_bridge_eval_is_active()) {
-		/* EmbedExecuteProcess::close already reset PHP select state during eval. */
-		raidkon_exec_reset_embed_epoch_c_state();
-	} else {
-		raidkon_exec_reset_embed_epoch_state();
+		raidkon_unified_stream_select_embed_force_reset();
+		raidkon_exec_request_ufsr_recover_after_embed_proc_epoch();
+		return;
 	}
 
-	/* Go shutdown drain only outside php_bridge_eval with empty orphan registry. */
-	if (!raidkon_exec_php_bridge_eval_is_active() && raidkon_exec_orphan_registry_is_empty()) {
+	if (flush_handler_releases) {
+		raidkon_unified_process_resource_flush_deferred_handler_releases();
+	}
+	raidkon_exec_reset_embed_epoch_state();
+
+	if (raidkon_exec_orphan_registry_is_empty()) {
 		raidkon_exec_drain_deferred_php_shutdowns();
 		raidkon_unified_flush_deferred_process_resources();
 	}
 
-	/* UFSR recover touches freelist growImage — unsafe during php_bridge_eval (P10 proc_close). */
 	raidkon_exec_request_ufsr_recover_after_embed_proc_epoch();
-	if (!raidkon_exec_php_bridge_eval_is_active()) {
-		php_clear_stat_cache(1, NULL, 0);
-	}
+	php_clear_stat_cache(1, NULL, 0);
 }
 
 void raidkon_exec_end_embed_request_epoch(void)

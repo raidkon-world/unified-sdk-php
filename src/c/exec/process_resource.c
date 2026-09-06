@@ -341,10 +341,16 @@ void raidkon_unified_process_resource_destroy(zval *value)
 
 	res = Z_RES_P(value);
 	data = raidkon_unified_process_resource_data_from(value);
-	if (
-		raidkon_exec_php_bridge_eval_is_active()
-		|| (data && data->orphan_retained)
-	) {
+	if (raidkon_exec_php_bridge_eval_is_active()) {
+		if (data && !data->closed) {
+			data->closed = 1;
+		}
+		zend_list_close(res);
+		ZVAL_NULL(value);
+		return;
+	}
+
+	if (data && data->orphan_retained) {
 		GC_ADDREF(res);
 		zend_hash_next_index_insert_ptr(&raidkon_deferred_process_resource_destroys, res);
 		ZVAL_NULL(value);
