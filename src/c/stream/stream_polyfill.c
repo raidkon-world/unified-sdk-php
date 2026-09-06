@@ -31,8 +31,6 @@ RAIDKON_UNIFIED_STREAM_MANIFEST_FUNCS(RAIDKON_STREAM_OVERRIDE_ORIG_EXTERN)
 #undef RAIDKON_STREAM_OVERRIDE_ORIG_EXTERN
 
 #if defined(__GNUC__)
-extern void rcg_embed_stream_select_enter(void) __attribute__((weak));
-extern void rcg_embed_stream_select_leave(void) __attribute__((weak));
 extern void rcg_embed_stream_select_force_reset(void) __attribute__((weak));
 extern void rcg_embed_run_deferred_bridge_flushes(void) __attribute__((weak));
 #endif
@@ -175,6 +173,25 @@ bool raidkon_unified_stream_select_depth_active(void)
 	return raidkon_stream_select_depth_local > 0;
 }
 
+static void raidkon_stream_select_rs_pins_release(void);
+static void raidkon_stream_select_handler_pin_add(zend_object *handler);
+static void raidkon_stream_select_pin_all_embed_proc_handlers(void);
+
+static void raidkon_stream_select_depth_leave_pins_if_zero(void)
+{
+	if (raidkon_stream_select_depth_local == 0) {
+		raidkon_stream_select_rs_pins_release();
+	}
+}
+
+static void raidkon_stream_select_depth_decrement_raw(void)
+{
+	if (raidkon_stream_select_depth_local > 0) {
+		raidkon_stream_select_depth_local--;
+	}
+	raidkon_stream_select_depth_leave_pins_if_zero();
+}
+
 static void raidkon_stream_embed_select_depth_ex(bool enter, bool pre_relay)
 {
 	if (enter) {
@@ -193,16 +210,16 @@ static void raidkon_stream_embed_select_depth_ex(bool enter, bool pre_relay)
 					enter_method, (void *) embed_executer_ce, EG(exception) ? 1 : 0);
 				fflush(stderr);
 			}
+			return;
 		}
 		raidkon_stream_select_depth_local++;
 		return;
 	}
 
-	if (raidkon_stream_select_depth_local > 0) {
-		raidkon_stream_select_depth_local--;
+	if (raidkon_stream_select_depth_local <= 0) {
+		return;
 	}
-	if (raidkon_stream_select_depth_local == 0) {
-		raidkon_stream_embed_reset_deferred_proc_cache();
+	if (raidkon_stream_select_depth_local == 1) {
 		zend_class_entry *embed_executer_ce;
 		zval ret;
 
@@ -211,7 +228,9 @@ static void raidkon_stream_embed_select_depth_ex(bool enter, bool pre_relay)
 			&& raidkon_exec_call_static(embed_executer_ce, "leaveStreamSelect", NULL, 0, &ret) == SUCCESS) {
 			zval_ptr_dtor(&ret);
 		}
+		return;
 	}
+	raidkon_stream_select_depth_local--;
 }
 
 static void raidkon_stream_embed_select_depth(bool enter)
@@ -417,8 +436,6 @@ static bool raidkon_stream_use_embed_select_path(zval *read, zval *write, zval *
 
 static int raidkon_stream_embed_deferred_proc_cache = -1;
 
-static void raidkon_stream_select_rs_pins_release(void);
-
 static void raidkon_stream_embed_reset_deferred_proc_cache(void)
 {
 	raidkon_stream_embed_deferred_proc_cache = -1;
@@ -439,6 +456,35 @@ int32_t rcg_embed_stream_select_depth(void)
 void rcg_embed_stream_select_force_reset(void)
 {
 	raidkon_unified_stream_select_embed_force_reset();
+}
+
+void rcg_embed_stream_select_enter_pre_relay(void)
+{
+	if (raidkon_stream_select_depth_local == 0) {
+		raidkon_stream_select_pin_all_embed_proc_handlers();
+	}
+	raidkon_stream_select_depth_local++;
+}
+
+void rcg_embed_stream_select_leave_pre_relay(void)
+{
+	if (raidkon_stream_select_depth_local > 0) {
+		raidkon_stream_select_depth_local--;
+	}
+	if (raidkon_stream_select_depth_local == 0) {
+		raidkon_stream_select_rs_pins_release();
+		raidkon_stream_embed_reset_deferred_proc_cache();
+	}
+}
+
+void rcg_embed_stream_select_enter(void)
+{
+	rcg_embed_stream_select_enter_pre_relay();
+}
+
+void rcg_embed_stream_select_leave(void)
+{
+	rcg_embed_stream_select_leave_pre_relay();
 }
 
 static bool raidkon_stream_embed_has_deferred_proc_local(void)
@@ -1470,7 +1516,7 @@ static zend_object *raidkon_resource_stream_create_obj(zend_class_entry *ce)
 	return &intern->std;
 }
 
-static void raidkon_stream_select_rs_pins_release_for(zval *rs);
+static void raidkon_stream_select_handler_pins_release_for(zend_object *handler);
 
 static bool raidkon_resource_stream_is_closed(raidkon_resource_stream_object *intern)
 {
@@ -1653,7 +1699,7 @@ static PHP_METHOD(ResourceStream, close)
 		raidkon_stream_call_php("fclose", &ret, 1, args);
 		zval_ptr_dtor(&ret);
 		zval_ptr_dtor(&args[0]);
-		raidkon_stream_select_rs_pins_release_for(&intern->rs);
+		raidkon_stream_select_handler_pins_release_for(self);
 		ZVAL_UNDEF(&intern->rs);
 	}
 }
@@ -1718,7 +1764,7 @@ void raidkon_unified_resource_stream_fclose_native_backing(zend_object *handler)
 	raidkon_stream_call_php("fclose", &ret, 1, args);
 	zval_ptr_dtor(&ret);
 	zval_ptr_dtor(&args[0]);
-	raidkon_stream_select_rs_pins_release_for(&intern->rs);
+	raidkon_stream_select_handler_pins_release_for(handler);
 	ZVAL_UNDEF(&intern->rs);
 	intern->closed = 1;
 }
@@ -3413,29 +3459,77 @@ static bool raidkon_stream_zval_same_stream_handle(zval *a, zval *b)
 }
 
 typedef struct {
-	zval rs;
-} raidkon_stream_select_rs_pin;
+	zend_object *handler;
+} raidkon_stream_select_handler_pin;
 
-static raidkon_stream_select_rs_pin raidkon_stream_select_rs_pins[288];
-static int raidkon_stream_select_rs_pin_count = 0;
+static raidkon_stream_select_handler_pin raidkon_stream_select_handler_pins[288];
+static int raidkon_stream_select_handler_pin_count = 0;
 
 static bool raidkon_stream_zval_same_stream_handle(zval *a, zval *b);
 
-static void raidkon_stream_select_rs_pin_add(zval *rs)
+static void raidkon_stream_select_handler_pin_add(zend_object *handler)
 {
-	(void) rs;
-	/* Pin table disabled: ResourceStream::rs lifetime is owned by handler object;
-	 * ZVAL_COPY pins caused premature native resource destruction on release. */
+	int i;
+
+	if (!handler) {
+		return;
+	}
+
+	for (i = 0; i < raidkon_stream_select_handler_pin_count; i++) {
+		if (raidkon_stream_select_handler_pins[i].handler == handler) {
+			return;
+		}
+	}
+
+	if (raidkon_stream_select_handler_pin_count >= (int) (sizeof(raidkon_stream_select_handler_pins)
+			/ sizeof(raidkon_stream_select_handler_pins[0]))) {
+		return;
+	}
+
+	GC_ADDREF(handler);
+	raidkon_stream_select_handler_pins[raidkon_stream_select_handler_pin_count].handler = handler;
+	raidkon_stream_select_handler_pin_count++;
 }
 
-static void raidkon_stream_select_rs_pins_release_for(zval *rs)
+static void raidkon_stream_select_handler_pins_release_for(zend_object *handler)
 {
-	(void) rs;
+	int i;
+
+	if (!handler) {
+		return;
+	}
+
+	for (i = 0; i < raidkon_stream_select_handler_pin_count; i++) {
+		if (raidkon_stream_select_handler_pins[i].handler != handler) {
+			continue;
+		}
+
+		GC_DELREF(handler);
+		raidkon_stream_select_handler_pin_count--;
+		if (i < raidkon_stream_select_handler_pin_count) {
+			memmove(
+				&raidkon_stream_select_handler_pins[i],
+				&raidkon_stream_select_handler_pins[i + 1],
+				(size_t) (raidkon_stream_select_handler_pin_count - i)
+					* sizeof(raidkon_stream_select_handler_pins[0])
+			);
+		}
+		return;
+	}
 }
 
 static void raidkon_stream_select_rs_pins_release(void)
 {
-	raidkon_stream_select_rs_pin_count = 0;
+	int i;
+
+	for (i = 0; i < raidkon_stream_select_handler_pin_count; i++) {
+		zend_object *handler = raidkon_stream_select_handler_pins[i].handler;
+
+		if (handler) {
+			GC_DELREF(handler);
+		}
+	}
+	raidkon_stream_select_handler_pin_count = 0;
 }
 
 static void raidkon_stream_pin_native_rs_from_array(zval *arr)
@@ -3464,7 +3558,7 @@ static void raidkon_stream_pin_native_rs_from_array(zval *arr)
 
 		intern = raidkon_resource_stream_from_obj(handler);
 		if (!intern->closed && Z_TYPE(intern->rs) != IS_UNDEF) {
-			raidkon_stream_select_rs_pin_add(&intern->rs);
+			raidkon_stream_select_handler_pin_add(handler);
 		}
 	} ZEND_HASH_FOREACH_END();
 }
@@ -3474,6 +3568,33 @@ static void raidkon_stream_pin_native_rs_from_watch_arrays(zval *read, zval *wri
 	raidkon_stream_pin_native_rs_from_array(read);
 	raidkon_stream_pin_native_rs_from_array(write);
 	raidkon_stream_pin_native_rs_from_array(except);
+}
+
+static void raidkon_stream_select_pin_all_embed_proc_handlers(void)
+{
+	zend_ulong handle;
+	zval *entry_zv;
+
+	if (!raidkon_stream_is_embed_host() || !raidkon_embed_proc_unified_registry_inited) {
+		return;
+	}
+
+	ZEND_HASH_FOREACH_NUM_KEY_VAL(&raidkon_embed_proc_unified_registry, handle, entry_zv) {
+		raidkon_embed_proc_unified_entry *entry;
+		zend_object *resolved;
+
+		entry = Z_PTR_P(entry_zv);
+		if (!entry || !entry->handler || entry->user_fclosed) {
+			continue;
+		}
+
+		resolved = raidkon_unified_resource_stream_resolve_handler(entry->handler);
+		if (!resolved) {
+			continue;
+		}
+
+		raidkon_stream_select_handler_pin_add(resolved);
+	} ZEND_HASH_FOREACH_END();
 }
 
 static bool raidkon_stream_export_native_select_array(zval *src, zval *dst)
@@ -4336,9 +4457,11 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 			if (raidkon_stream_select_depth_local == 0) {
 				raidkon_stream_embed_select_depth_ex(true, true);
 			}
+			raidkon_stream_pin_native_rs_from_watch_arrays(read, write, except);
 			raidkon_unified_stream_embed_pump_stdout_stderr_relays();
 		} else {
 			raidkon_stream_select_depth_local++;
+			raidkon_stream_pin_native_rs_from_watch_arrays(read, write, except);
 		}
 		if (orig) {
 			orig(INTERNAL_FUNCTION_PARAM_PASSTHRU);
@@ -4370,14 +4493,14 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 					raidkon_stream_embed_select_depth(false);
 				}
 			} else if (raidkon_stream_select_depth_local > 0) {
-				raidkon_stream_select_depth_local--;
+				raidkon_stream_select_depth_decrement_raw();
 			}
 			return;
 		}
 		if (embed_guard) {
 			raidkon_stream_embed_select_depth(false);
 		} else if (raidkon_stream_select_depth_local > 0) {
-			raidkon_stream_select_depth_local--;
+			raidkon_stream_select_depth_decrement_raw();
 		}
 	}
 
