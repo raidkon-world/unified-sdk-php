@@ -1982,6 +1982,26 @@ bool raidkon_unified_embed_proc_pipe_fclose_user_zval(zval *unified)
 	return 1;
 }
 
+int raidkon_unified_embed_proc_count_open_registry(void)
+{
+	zend_ulong handle;
+	zval *entry_zv;
+	int open = 0;
+
+	if (!raidkon_stream_is_embed_host() || !raidkon_embed_proc_unified_registry_inited) {
+		return 0;
+	}
+
+	ZEND_HASH_FOREACH_NUM_KEY_VAL(&raidkon_embed_proc_unified_registry, handle, entry_zv) {
+		raidkon_embed_proc_unified_entry *entry = Z_PTR_P(entry_zv);
+		if (entry && !entry->user_fclosed) {
+			open++;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	return open;
+}
+
 static PHP_METHOD(ResourceStream, exportProcOpenHandle)
 {
 	raidkon_resource_stream_object *intern = raidkon_resource_stream_from_obj(Z_OBJ_P(getThis()));

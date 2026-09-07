@@ -68,6 +68,7 @@ void raidkon_unified_resource_stream_fclose_native_backing(zend_object *handler)
 bool raidkon_unified_stream_is_embed_os_proc_pipe_stream(php_stream *stream);
 void raidkon_unified_embed_proc_pipe_register_unified(zval *unified, zend_object *handler);
 bool raidkon_unified_embed_proc_pipe_fclose_user_zval(zval *unified);
+int raidkon_unified_embed_proc_count_open_registry(void);
 void raidkon_unified_embed_proc_pipe_mark_relay_closed(int proc_fd);
 bool raidkon_unified_embed_proc_pipe_relay_closed(int proc_fd);
 

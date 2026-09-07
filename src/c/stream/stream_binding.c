@@ -90,6 +90,14 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_get_handler_from_resource)
 	RETURN_OBJ_COPY(handler);
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_embed_proc_open_pipe_count, 0, 0, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+PHP_FUNCTION(raidkon_unified_embed_proc_open_pipe_count)
+{
+	RETURN_LONG((zend_long) raidkon_unified_embed_proc_count_open_registry());
+}
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_stream_native, 0, 2, IS_MIXED, 1)
 	ZEND_ARG_TYPE_INFO(0, internal, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, args, IS_ARRAY, 0)
@@ -147,6 +155,7 @@ static const zend_function_entry raidkon_unified_stream_functions[] = {
 		arginfo_raidkon_unified_polyfill_stream_get_handler_from_resource
 	)
 	ZEND_FE(raidkon_unified_stream_native, arginfo_raidkon_unified_stream_native)
+	ZEND_FE(raidkon_unified_embed_proc_open_pipe_count, arginfo_raidkon_unified_embed_proc_open_pipe_count)
 	ZEND_FE_END
 };
 
