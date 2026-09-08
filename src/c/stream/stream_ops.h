@@ -18,6 +18,7 @@ void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write)
 void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *stream);
 void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id);
 void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id);
+void raidkon_unified_stream_signal_poll_pipe(php_stream *stream);
 bool raidkon_unified_stream_check_select_ready(
 	php_stream *stream,
 	bool watch_read,
@@ -28,6 +29,9 @@ int raidkon_unified_stream_select_poll_fd(php_stream *stream, bool watch_write);
 
 /* Poll fd without invoking handler readiness (avoids isReadableForSelect recursion). */
 int raidkon_unified_stream_select_poll_fd_nosync(php_stream *stream, bool watch_write);
+
+/* poll_r wake fd for embed stream_select (native_backed + bridge notify). */
+int raidkon_unified_stream_select_wake_poll_fd(php_stream *stream);
 
 /* ResourceStream over native proc/pipe fd — bypass synthetic poll pipepair. */
 zend_object *raidkon_unified_resource_stream_resolve_handler(zend_object *handler);
@@ -60,6 +64,9 @@ void raidkon_unified_stream_embed_leave_select_after_stdin_write(void);
 /** Embed host: stdout/stderr relay pump before native proc-pipe fread. */
 void raidkon_unified_stream_embed_pump_stdout_stderr_relays(void);
 
+/** Embed host: post-poll_r wake relay pump under RelayPump epoch (RealSelect nested). */
+void raidkon_unified_stream_embed_pump_stdout_stderr_relays_post_poll_wake(void);
+
 /** Embed host: drain stdout/stderr relays after post-select stdin fwrite. */
 void raidkon_unified_stream_embed_pump_stdout_stderr_relays_until_drained(void);
 void raidkon_unified_stream_embed_notify_proc_stream_user_closed(zend_object *proc_stream);
@@ -70,6 +77,8 @@ void raidkon_unified_resource_stream_fclose_native_backing(zend_object *handler)
 
 bool raidkon_unified_stream_is_embed_os_proc_pipe_stream(php_stream *stream);
 void raidkon_unified_embed_proc_pipe_register_unified(zval *unified, zend_object *handler);
+void raidkon_unified_embed_proc_pipe_set_bridge_endpoint(zend_object *handler, int endpoint_id);
+void raidkon_unified_embed_proc_pipe_signal_poll_for_endpoint(int endpoint_id);
 bool raidkon_unified_embed_proc_pipe_fclose_user_zval(zval *unified);
 int raidkon_unified_embed_proc_count_open_registry(void);
 void raidkon_unified_embed_proc_pipe_mark_relay_closed(int proc_fd);

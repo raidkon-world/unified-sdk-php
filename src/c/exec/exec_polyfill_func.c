@@ -23,6 +23,8 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <dlfcn.h>
 
 extern zif_handler raidkon_unified_orig_proc_open;
 extern zif_handler raidkon_unified_orig_popen;
@@ -3834,9 +3836,46 @@ void raidkon_exec_dispatch_proc_get_status_zval(zval *process, zval *return_valu
 	}
 
 	if (raidkon_exec_is_embed_host()) {
-		raidkon_unified_stream_embed_pump_stdout_stderr_relays();
-	}
+		typedef int (*rcg_bridge_pump_needed_fn)(void);
+		static rcg_bridge_pump_needed_fn pump_needed_fn = NULL;
+		static int pump_needed_resolved = 0;
 
+		if (!pump_needed_resolved) {
+			pump_needed_fn = (rcg_bridge_pump_needed_fn) dlsym(
+				RTLD_DEFAULT,
+				"rcg_embed_bridge_proc_status_relay_pump_needed"
+			);
+			pump_needed_resolved = 1;
+		}
+
+		if (pump_needed_fn) {
+			if (pump_needed_fn()) {
+				raidkon_unified_stream_embed_pump_stdout_stderr_relays();
+			}
+		} else {
+			typedef uint64_t (*rcg_bridge_pump_gen_fn)(void);
+			typedef int (*rcg_bridge_readable_fn)(void);
+			static rcg_bridge_pump_gen_fn get_gen = NULL;
+			static rcg_bridge_readable_fn has_readable = NULL;
+			static uint64_t consumed_gen = 0;
+			static int fallback_resolved = 0;
+			uint64_t gen;
+
+			if (!fallback_resolved) {
+				get_gen = (rcg_bridge_pump_gen_fn) dlsym(RTLD_DEFAULT, "rcg_embed_bridge_pump_generation");
+				has_readable = (rcg_bridge_readable_fn) dlsym(RTLD_DEFAULT, "rcg_embed_bridge_php_inbound_has_readable");
+				fallback_resolved = 1;
+			}
+
+			gen = get_gen ? get_gen() : 0;
+			if (gen != consumed_gen || (has_readable && has_readable())) {
+				if (gen != consumed_gen) {
+					consumed_gen = gen;
+				}
+				raidkon_unified_stream_embed_pump_stdout_stderr_relays();
+			}
+		}
+	}
 	raidkon_exec_flush_pending_stream_select_stdin();
 
 	unified = raidkon_exec_resolve_unified_process(process);

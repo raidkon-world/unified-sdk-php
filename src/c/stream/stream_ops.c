@@ -720,10 +720,27 @@ void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id)
 	zend_hash_index_del(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id);
 }
 
+void raidkon_unified_stream_signal_poll_pipe(php_stream *stream)
+{
+	raidkon_unified_stream_data *data;
+
+	if (!stream) {
+		return;
+	}
+
+	data = raidkon_unified_stream_data_from(stream);
+	if (!data || !raidkon_unified_poll_pipe_ensure(data)) {
+		return;
+	}
+
+	if (!raidkon_unified_poll_pipe_has_pending(data->poll_r)) {
+		raidkon_unified_poll_pipe_signal(data->poll_w);
+	}
+}
+
 void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id)
 {
 	raidkon_endpoint_poll_entry *entry;
-	raidkon_unified_stream_data *data;
 	zval *zv;
 	php_stream *stream;
 
@@ -733,32 +750,34 @@ void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id)
 
 	raidkon_endpoint_poll_registry_init();
 	zv = zend_hash_index_find(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id);
-	if (!zv) {
-		return;
+	if (zv) {
+		entry = Z_PTR_P(zv);
+		stream = entry->stream;
+		if (stream) {
+			raidkon_unified_stream_signal_poll_pipe(stream);
+		}
 	}
 
-	entry = Z_PTR_P(zv);
-	stream = entry->stream;
+	raidkon_unified_embed_proc_pipe_signal_poll_for_endpoint(endpoint_id);
+}
+
+int raidkon_unified_stream_select_wake_poll_fd(php_stream *stream)
+{
+	raidkon_unified_stream_data *data;
+
 	if (!stream) {
-		return;
+		return -1;
 	}
 
 	data = raidkon_unified_stream_data_from(stream);
-	if (!data || data->native_backed) {
-		return;
+	if (!data || !raidkon_unified_poll_pipe_ensure(data)) {
+		return -1;
 	}
 
-	if (!raidkon_unified_poll_pipe_ensure(data)) {
-		return;
-	}
-
-	if (!raidkon_unified_poll_pipe_has_pending(data->poll_r)) {
-		raidkon_unified_poll_pipe_signal(data->poll_w);
-	}
+	return data->poll_r;
 }
 
-static int raidkon_unified_io_stream_ops_stat(php_stream *stream, php_stream_statbuf *ssb)
-{
+static int raidkon_unified_io_stream_ops_stat(php_stream *stream, php_stream_statbuf *ssb){
 	raidkon_unified_stream_data *data = raidkon_unified_stream_data_from(stream);
 	php_stream *native;
 	zval retval;
