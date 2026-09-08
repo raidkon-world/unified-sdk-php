@@ -4221,9 +4221,34 @@ static bool raidkon_stream_select_pollfds_have_poll_r_wake(struct pollfd *pfds, 
 	return false;
 }
 
+typedef void (*rcg_embed_post_poll_relay_on_php_thread_fn)(void);
+
+static rcg_embed_post_poll_relay_on_php_thread_fn raidkon_stream_post_poll_relay_fn = NULL;
+static bool raidkon_stream_post_poll_relay_resolved = false;
+
+static rcg_embed_post_poll_relay_on_php_thread_fn raidkon_stream_post_poll_relay_resolve(void)
+{
+	if (!raidkon_stream_post_poll_relay_resolved) {
+		raidkon_stream_post_poll_relay_fn = (rcg_embed_post_poll_relay_on_php_thread_fn) dlsym(
+			RTLD_DEFAULT,
+			"rcg_embed_post_poll_relay_on_php_thread"
+		);
+		raidkon_stream_post_poll_relay_resolved = true;
+	}
+
+	return raidkon_stream_post_poll_relay_fn;
+}
+
 static void raidkon_stream_select_embed_post_poll_wake_relay(void)
 {
+	rcg_embed_post_poll_relay_on_php_thread_fn relay_fn;
+
 	raidkon_stream_drain_poll_r_fd(raidkon_stream_embed_global_poll_wake_r_fd());
+	relay_fn = raidkon_stream_post_poll_relay_resolve();
+	if (relay_fn != NULL) {
+		relay_fn();
+		return;
+	}
 	raidkon_unified_stream_embed_pump_stdout_stderr_relays_post_poll_wake();
 }
 
