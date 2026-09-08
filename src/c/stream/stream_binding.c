@@ -16,6 +16,39 @@
 
 #include <string.h>
 
+static void raidkon_unified_stream_try_register_endpoint_poll(zend_object *handler, php_stream *stream)
+{
+	zval endpoint_ret;
+
+	if (!handler || !stream) {
+		return;
+	}
+
+	if (!zend_hash_str_exists(
+		&handler->ce->function_table,
+		"getEmbedBridgeEndpointId",
+		sizeof("getEmbedBridgeEndpointId") - 1
+	)) {
+		return;
+	}
+
+	zend_call_method(
+		handler,
+		handler->ce,
+		NULL,
+		"getEmbedBridgeEndpointId",
+		sizeof("getEmbedBridgeEndpointId") - 1,
+		&endpoint_ret,
+		0,
+		NULL,
+		NULL
+	);
+	if (Z_TYPE(endpoint_ret) == IS_LONG && Z_LVAL(endpoint_ret) > 0) {
+		raidkon_unified_stream_register_endpoint_poll((int) Z_LVAL(endpoint_ret), stream);
+	}
+	zval_ptr_dtor(&endpoint_ret);
+}
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_unified_polyfill_stream_create_resource, 0, 1, IS_RESOURCE, 0)
 	ZEND_ARG_TYPE_INFO(0, stream, IS_OBJECT, 0)
 ZEND_END_ARG_INFO()
@@ -52,6 +85,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_create_resource)
 
 	php_stream_to_zval(stream, return_value);
 	raidkon_unified_resource_stream_cache_unified(handler, return_value);
+	raidkon_unified_stream_try_register_endpoint_poll(handler, stream);
 	if (raidkon_unified_stream_is_embed_os_proc_pipe_stream(stream)) {
 		raidkon_unified_embed_proc_pipe_register_unified(return_value, handler);
 	}

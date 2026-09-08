@@ -667,6 +667,96 @@ static raidkon_unified_stream_data *raidkon_unified_stream_data_from(php_stream 
 	return (raidkon_unified_stream_data *) stream->abstract;
 }
 
+typedef struct {
+	php_stream *stream;
+} raidkon_endpoint_poll_entry;
+
+static HashTable raidkon_endpoint_poll_registry;
+static bool raidkon_endpoint_poll_registry_inited;
+
+static void raidkon_endpoint_poll_entry_dtor(zval *zv)
+{
+	efree(Z_PTR_P(zv));
+}
+
+static void raidkon_endpoint_poll_registry_init(void)
+{
+	if (raidkon_endpoint_poll_registry_inited) {
+		return;
+	}
+
+	zend_hash_init(
+		&raidkon_endpoint_poll_registry,
+		8,
+		NULL,
+		raidkon_endpoint_poll_entry_dtor,
+		0
+	);
+	raidkon_endpoint_poll_registry_inited = 1;
+}
+
+void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *stream)
+{
+	raidkon_endpoint_poll_entry *entry;
+	zval zv;
+
+	if (endpoint_id <= 0 || !stream) {
+		return;
+	}
+
+	raidkon_endpoint_poll_registry_init();
+	entry = ecalloc(1, sizeof(*entry));
+	entry->stream = stream;
+	ZVAL_PTR(&zv, entry);
+	zend_hash_index_update(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id, &zv);
+}
+
+void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id)
+{
+	if (endpoint_id <= 0 || !raidkon_endpoint_poll_registry_inited) {
+		return;
+	}
+
+	zend_hash_index_del(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id);
+}
+
+void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id)
+{
+	raidkon_endpoint_poll_entry *entry;
+	raidkon_unified_stream_data *data;
+	zval *zv;
+	php_stream *stream;
+
+	if (endpoint_id <= 0) {
+		return;
+	}
+
+	raidkon_endpoint_poll_registry_init();
+	zv = zend_hash_index_find(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id);
+	if (!zv) {
+		return;
+	}
+
+	entry = Z_PTR_P(zv);
+	stream = entry->stream;
+	if (!stream) {
+		return;
+	}
+
+	data = raidkon_unified_stream_data_from(stream);
+	if (!data || data->native_backed) {
+		return;
+	}
+
+	if (!raidkon_unified_poll_pipe_ensure(data)) {
+		return;
+	}
+
+	if (!raidkon_unified_poll_pipe_has_pending(data->poll_r)) {
+		raidkon_unified_poll_pipe_signal(data->poll_w);
+	}
+}
+
 static int raidkon_unified_io_stream_ops_stat(php_stream *stream, php_stream_statbuf *ssb)
 {
 	raidkon_unified_stream_data *data = raidkon_unified_stream_data_from(stream);
@@ -824,6 +914,32 @@ static int raidkon_unified_stream_ops_close(php_stream *stream, int closefor)
 		raidkon_unified_stream_forget_cached_unified(handler_obj, stream);
 
 		return 0;
+	}
+
+	{
+		zval endpoint_ret;
+
+		if (zend_hash_str_exists(
+			&handler_obj->ce->function_table,
+			"getEmbedBridgeEndpointId",
+			sizeof("getEmbedBridgeEndpointId") - 1
+		)) {
+			zend_call_method(
+				handler_obj,
+				handler_obj->ce,
+				NULL,
+				"getEmbedBridgeEndpointId",
+				sizeof("getEmbedBridgeEndpointId") - 1,
+				&endpoint_ret,
+				0,
+				NULL,
+				NULL
+			);
+			if (Z_TYPE(endpoint_ret) == IS_LONG && Z_LVAL(endpoint_ret) > 0) {
+				raidkon_unified_stream_unregister_endpoint_poll((int) Z_LVAL(endpoint_ret));
+			}
+			zval_ptr_dtor(&endpoint_ret);
+		}
 	}
 
 	/* Detach cache before handler close; skip dtor when this php_stream is the cached wrapper. */
