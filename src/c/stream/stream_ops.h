@@ -15,9 +15,6 @@ php_stream *raidkon_unified_stream_create(zend_object *handler);
 
 bool raidkon_unified_stream_is_io_selectable(php_stream *stream);
 void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write);
-void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *stream);
-void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id);
-void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id);
 bool raidkon_unified_stream_check_select_ready(
 	php_stream *stream,
 	bool watch_read,
