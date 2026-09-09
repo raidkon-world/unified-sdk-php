@@ -816,6 +816,24 @@ void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id)
 	raidkon_unified_embed_proc_pipe_signal_poll_for_endpoint(endpoint_id);
 }
 
+void raidkon_unified_stream_signal_registered_endpoint_polls(void)
+{
+	zend_ulong endpoint_id;
+	zval *zv;
+
+	if (!raidkon_endpoint_poll_registry_inited) {
+		return;
+	}
+
+	ZEND_HASH_FOREACH_NUM_KEY_VAL(&raidkon_endpoint_poll_registry, endpoint_id, zv) {
+		raidkon_endpoint_poll_entry *entry = Z_PTR_P(zv);
+
+		if (entry && entry->stream) {
+			raidkon_unified_stream_signal_poll_pipe(entry->stream);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
 int raidkon_unified_stream_select_wake_poll_fd(php_stream *stream)
 {
 	raidkon_unified_stream_data *data;

@@ -19,6 +19,7 @@ void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *
 void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id);
 void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id);
 void raidkon_unified_stream_signal_poll_pipe(php_stream *stream);
+void raidkon_unified_stream_signal_registered_endpoint_polls(void);
 bool raidkon_unified_stream_check_select_ready(
 	php_stream *stream,
 	bool watch_read,

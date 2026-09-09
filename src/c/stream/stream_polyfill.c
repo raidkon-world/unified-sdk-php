@@ -4435,6 +4435,7 @@ static zend_result raidkon_stream_select_native_backed_embed(
 
 		nfds = 0;
 		raidkon_stream_select_sync_watch_arrays(read, write, except);
+		raidkon_unified_stream_signal_registered_endpoint_polls();
 		nfds += raidkon_stream_select_collect_native_backed_poll(
 			read, 1, 0, 0, pfds, nfds, 96);
 		nfds += raidkon_stream_select_collect_native_backed_poll(
