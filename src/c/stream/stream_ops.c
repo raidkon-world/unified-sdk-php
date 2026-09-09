@@ -20,6 +20,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <errno.h>
+#include <dlfcn.h>
 #include <dirent.h>
 #include <sys/ioctl.h>
 
@@ -674,6 +675,53 @@ typedef struct {
 static HashTable raidkon_endpoint_poll_registry;
 static bool raidkon_endpoint_poll_registry_inited;
 
+typedef void (*rcg_register_endpoint_poll_wake_fn)(int endpoint_id, int poll_w_fd);
+typedef void (*rcg_unregister_endpoint_poll_wake_fn)(int endpoint_id);
+
+static void raidkon_unified_stream_hook_endpoint_poll_wake(int endpoint_id, int poll_w_fd)
+{
+	static rcg_register_endpoint_poll_wake_fn register_fn = NULL;
+	static int resolved = 0;
+
+	if (endpoint_id <= 0 || poll_w_fd < 0) {
+		return;
+	}
+
+	if (!resolved) {
+		register_fn = (rcg_register_endpoint_poll_wake_fn) dlsym(
+			RTLD_DEFAULT,
+			"rcg_embed_register_endpoint_poll_wake"
+		);
+		resolved = 1;
+	}
+
+	if (register_fn) {
+		register_fn(endpoint_id, poll_w_fd);
+	}
+}
+
+static void raidkon_unified_stream_hook_endpoint_poll_wake_unregister(int endpoint_id)
+{
+	static rcg_unregister_endpoint_poll_wake_fn unregister_fn = NULL;
+	static int resolved = 0;
+
+	if (endpoint_id <= 0) {
+		return;
+	}
+
+	if (!resolved) {
+		unregister_fn = (rcg_unregister_endpoint_poll_wake_fn) dlsym(
+			RTLD_DEFAULT,
+			"rcg_embed_unregister_endpoint_poll_wake"
+		);
+		resolved = 1;
+	}
+
+	if (unregister_fn) {
+		unregister_fn(endpoint_id);
+	}
+}
+
 static void raidkon_endpoint_poll_entry_dtor(zval *zv)
 {
 	efree(Z_PTR_P(zv));
@@ -698,6 +746,7 @@ static void raidkon_endpoint_poll_registry_init(void)
 void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *stream)
 {
 	raidkon_endpoint_poll_entry *entry;
+	raidkon_unified_stream_data *data;
 	zval zv;
 
 	if (endpoint_id <= 0 || !stream) {
@@ -709,6 +758,11 @@ void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *
 	entry->stream = stream;
 	ZVAL_PTR(&zv, entry);
 	zend_hash_index_update(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id, &zv);
+
+	data = raidkon_unified_stream_data_from(stream);
+	if (data && raidkon_unified_poll_pipe_ensure(data)) {
+		raidkon_unified_stream_hook_endpoint_poll_wake(endpoint_id, data->poll_w);
+	}
 }
 
 void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id)
@@ -718,6 +772,7 @@ void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id)
 	}
 
 	zend_hash_index_del(&raidkon_endpoint_poll_registry, (zend_ulong) endpoint_id);
+	raidkon_unified_stream_hook_endpoint_poll_wake_unregister(endpoint_id);
 }
 
 void raidkon_unified_stream_signal_poll_pipe(php_stream *stream)
