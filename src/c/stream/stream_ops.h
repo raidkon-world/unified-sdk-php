@@ -20,6 +20,9 @@ void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id);
 void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id);
 void raidkon_unified_stream_signal_poll_pipe(php_stream *stream);
 void raidkon_unified_stream_signal_registered_endpoint_polls(void);
+
+/** Blocking poll on registered endpoint poll_r (+ optional global wake fd); drains on wake. */
+int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms);
 bool raidkon_unified_stream_check_select_ready(
 	php_stream *stream,
 	bool watch_read,

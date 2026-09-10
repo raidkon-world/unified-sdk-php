@@ -834,6 +834,117 @@ void raidkon_unified_stream_signal_registered_endpoint_polls(void)
 	} ZEND_HASH_FOREACH_END();
 }
 
+typedef int (*rcg_embed_global_poll_wake_r_fd_fn)(void);
+
+static int raidkon_unified_blocking_wait_global_wake_fd(void)
+{
+	static rcg_embed_global_poll_wake_r_fd_fn fn = NULL;
+	static int resolved = 0;
+
+	if (!resolved) {
+		fn = (rcg_embed_global_poll_wake_r_fd_fn) dlsym(RTLD_DEFAULT, "rcg_embed_global_poll_wake_r_fd");
+		resolved = 1;
+	}
+
+	return fn ? fn() : -1;
+}
+
+static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
+{
+	char buf[64];
+
+	if (fd < 0) {
+		return;
+	}
+
+	for (;;) {
+		ssize_t n = read(fd, buf, sizeof(buf));
+		if (n <= 0) {
+			break;
+		}
+	}
+}
+
+int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
+{
+	struct pollfd pfds[96];
+	int nfds = 0;
+	zend_ulong endpoint_id;
+	zval *zv;
+	int global_wake_fd;
+	int poll_result;
+
+	if (timeout_ms <= 0) {
+		timeout_ms = 1;
+	}
+
+	raidkon_endpoint_poll_registry_init();
+	raidkon_unified_stream_signal_registered_endpoint_polls();
+
+	ZEND_HASH_FOREACH_NUM_KEY_VAL(&raidkon_endpoint_poll_registry, endpoint_id, zv) {
+		raidkon_endpoint_poll_entry *entry = Z_PTR_P(zv);
+		php_stream *stream;
+		raidkon_unified_stream_data *data;
+		int wake_fd;
+
+		if (!entry || !entry->stream || nfds >= 96) {
+			continue;
+		}
+
+		stream = entry->stream;
+		data = raidkon_unified_stream_data_from(stream);
+		if (!data || !raidkon_unified_poll_pipe_ensure(data)) {
+			continue;
+		}
+
+		wake_fd = data->poll_r;
+		if (wake_fd < 0) {
+			continue;
+		}
+
+		pfds[nfds].fd = wake_fd;
+		pfds[nfds].events = POLLIN;
+		pfds[nfds].revents = 0;
+		nfds++;
+	} ZEND_HASH_FOREACH_END();
+
+	global_wake_fd = raidkon_unified_blocking_wait_global_wake_fd();
+	if (global_wake_fd >= 0 && nfds < 96) {
+		pfds[nfds].fd = global_wake_fd;
+		pfds[nfds].events = POLLIN;
+		pfds[nfds].revents = 0;
+		nfds++;
+	}
+
+	if (nfds == 0) {
+		(void) poll(NULL, 0, timeout_ms);
+
+		return 0;
+	}
+
+	for (;;) {
+		poll_result = poll(pfds, (nfds_t) nfds, timeout_ms);
+		if (poll_result >= 0) {
+			break;
+		}
+		if (errno != EINTR) {
+			return -1;
+		}
+	}
+
+	if (poll_result > 0) {
+		int i;
+
+		for (i = 0; i < nfds; i++) {
+			if (pfds[i].events == POLLIN) {
+				raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
+			}
+		}
+	}
+
+	return poll_result > 0 ? 1 : 0;
+}
+
 int raidkon_unified_stream_select_wake_poll_fd(php_stream *stream)
 {
 	raidkon_unified_stream_data *data;
