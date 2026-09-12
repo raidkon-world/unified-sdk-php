@@ -3310,11 +3310,21 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	}
 
 proc_open_execute_registry:
-	if (raidkon_exec_is_embed_host_env()) {
-		raidkon_exec_begin_embed_proc_epoch();
-	}
+	{
+		zval option_env_buf;
+		zval *option_env = env;
 
-	option = raidkon_exec_option_from_descriptor_spec(command, descriptor_spec, cwd, env);
+		if (raidkon_exec_is_embed_host_env()) {
+			raidkon_exec_begin_embed_proc_epoch();
+			raidkon_exec_mount_subprocess_env(env, &option_env_buf);
+			option_env = &option_env_buf;
+		}
+
+		option = raidkon_exec_option_from_descriptor_spec(command, descriptor_spec, cwd, option_env);
+		if (option_env == &option_env_buf) {
+			zval_ptr_dtor(&option_env_buf);
+		}
+	}
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 		fprintf(stderr, "[embed] proc_open option=%p\n", (void *) option);
 	}
