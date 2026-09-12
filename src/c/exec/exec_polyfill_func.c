@@ -3651,6 +3651,29 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_polyfill_exec_proc_close
 	ZEND_ARG_INFO(0, process)
 ZEND_END_ARG_INFO()
 
+static void raidkon_exec_pipe_streams_forget_elements(zval *pipe_streams)
+{
+	zval *stream_zv;
+
+	if (!pipe_streams || Z_TYPE_P(pipe_streams) != IS_ARRAY) {
+		return;
+	}
+
+	/* close() may already have torn down stream objects via its local
+	 * toExportProcArray(); retain() keeps its own refs for open pipes. */
+	ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(pipe_streams), stream_zv) {
+		if (stream_zv) {
+			ZVAL_UNDEF(stream_zv);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+static void raidkon_exec_pipe_streams_destroy(zval *pipe_streams)
+{
+	raidkon_exec_pipe_streams_forget_elements(pipe_streams);
+	zval_ptr_dtor(pipe_streams);
+}
+
 static bool raidkon_exec_pipe_streams_has_open(zval *pipe_streams)
 {
 	zval *stream_zv;
@@ -3745,7 +3768,13 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 			if (Z_TYPE(export) == IS_ARRAY) {
 				ZEND_HASH_FOREACH_VAL(Z_ARRVAL(export), stream_zv) {
 					if (stream_zv && Z_TYPE_P(stream_zv) == IS_OBJECT) {
-						add_next_index_zval(&pipe_streams, stream_zv);
+						zval stream_copy;
+
+						/* Own refs for orphan retain: close() frees its local
+						 * toExportProcArray() copy via compiled-variables. */
+						ZVAL_COPY(&stream_copy, stream_zv);
+						add_next_index_zval(&pipe_streams, &stream_copy);
+						zval_ptr_dtor(&stream_copy);
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
@@ -3767,7 +3796,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		}
 		zend_call_known_function(close_fn, unified, unified->ce, &close_ret, 0, NULL, NULL);
 		if (EG(exception)) {
-			zval_ptr_dtor(&pipe_streams);
+			raidkon_exec_pipe_streams_destroy(&pipe_streams);
 			RETURN_THROWS();
 		}
 		if (Z_TYPE(close_ret) == IS_LONG) {
@@ -3789,7 +3818,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 			}
 			if (EG(exception)) {
 				zval_ptr_dtor(&should_release);
-				zval_ptr_dtor(&pipe_streams);
+				raidkon_exec_pipe_streams_destroy(&pipe_streams);
 				RETURN_THROWS();
 			}
 
@@ -3814,7 +3843,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 		}
 	}
 
-	zval_ptr_dtor(&pipe_streams);
+	raidkon_exec_pipe_streams_destroy(&pipe_streams);
 
 	if (raidkon_exec_is_embed_host_env()) {
 		raidkon_exec_end_embed_proc_epoch(!has_open_pipes_before_close);
