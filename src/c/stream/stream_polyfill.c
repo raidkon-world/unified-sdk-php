@@ -4251,9 +4251,7 @@ static void raidkon_stream_select_embed_post_poll_wake_relay(struct pollfd *pfds
 	int i;
 
 	for (i = 0; i < nfds; i++) {
-		if (pfds[i].revents & POLLIN) {
-			raidkon_stream_drain_poll_r_fd(pfds[i].fd);
-		} else if (pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+		if (pfds[i].events == POLLIN) {
 			raidkon_stream_drain_poll_r_fd(pfds[i].fd);
 		}
 	}
