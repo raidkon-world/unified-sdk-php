@@ -849,12 +849,32 @@ static int raidkon_unified_blocking_wait_global_wake_fd(void)
 	return fn ? fn() : -1;
 }
 
+static bool raidkon_h01_p1_diag_enabled(void)
+{
+	const char *diag = getenv("RCG_EMBED_PROC_DIAG");
+
+	return diag != NULL && strcmp(diag, "1") == 0;
+}
+
 static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
 {
 	char buf[64];
+	int flags;
 
 	if (fd < 0) {
 		return;
+	}
+
+	if (raidkon_h01_p1_diag_enabled()) {
+		flags = fcntl(fd, F_GETFL, 0);
+		fprintf(
+			stderr,
+			"[H01-P1] drain_poll_r enter fd=%d fcntl_flags=0x%x nonblock=%d\n",
+			fd,
+			flags,
+			flags != -1 && (flags & O_NONBLOCK)
+		);
+		fflush(stderr);
 	}
 
 	for (;;) {
@@ -862,6 +882,11 @@ static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
 		if (n <= 0) {
 			break;
 		}
+	}
+
+	if (raidkon_h01_p1_diag_enabled()) {
+		fprintf(stderr, "[H01-P1] drain_poll_r exit fd=%d\n", fd);
+		fflush(stderr);
 	}
 }
 
@@ -914,6 +939,37 @@ int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 		pfds[nfds].events = POLLIN;
 		pfds[nfds].revents = 0;
 		nfds++;
+	}
+
+	if (raidkon_h01_p1_diag_enabled()) {
+		int registry_size = raidkon_endpoint_poll_registry_inited
+			? (int) zend_hash_num_elements(&raidkon_endpoint_poll_registry)
+			: 0;
+		int i;
+
+		fprintf(
+			stderr,
+			"[H01-P1] blocking_wait_tick nfds=%d registry_size=%d global_wake_fd=%d timeout_ms=%d\n",
+			nfds,
+			registry_size,
+			global_wake_fd,
+			timeout_ms
+		);
+		for (i = 0; i < nfds; i++) {
+			int fd_flags = fcntl(pfds[i].fd, F_GETFL, 0);
+
+			fprintf(
+				stderr,
+				"[H01-P1] pfds[%d] fd=%d events=0x%x fcntl_flags=0x%x nonblock=%d is_global_wake=%d\n",
+				i,
+				pfds[i].fd,
+				pfds[i].events,
+				fd_flags,
+				fd_flags != -1 && (fd_flags & O_NONBLOCK),
+				global_wake_fd >= 0 && pfds[i].fd == global_wake_fd
+			);
+		}
+		fflush(stderr);
 	}
 
 	if (nfds == 0) {
