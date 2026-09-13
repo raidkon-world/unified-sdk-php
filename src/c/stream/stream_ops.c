@@ -879,14 +879,6 @@ static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
 
 	for (;;) {
 		ssize_t n = read(fd, buf, sizeof(buf));
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
-				break;
-			}
-		}
 		if (n <= 0) {
 			break;
 		}
