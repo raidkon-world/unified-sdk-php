@@ -877,6 +877,9 @@ static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
 		fflush(stderr);
 	}
 
+	/* Global wake fd may be blocking; never block in drain after poll timeout. */
+	(void) raidkon_unified_poll_pipe_set_nonblocking(fd);
+
 	for (;;) {
 		ssize_t n = read(fd, buf, sizeof(buf));
 		if (n < 0) {
