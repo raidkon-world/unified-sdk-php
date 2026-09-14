@@ -992,7 +992,18 @@ int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 		int i;
 
 		for (i = 0; i < nfds; i++) {
-			if (pfds[i].events == POLLIN) {
+			if (pfds[i].revents & POLLIN) {
+				raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
+			} else if (pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+				if (raidkon_h01_p1_diag_enabled()) {
+					fprintf(
+						stderr,
+						"[H01-G-a] drain on error revents=0x%x fd=%d\n",
+						pfds[i].revents,
+						pfds[i].fd
+					);
+					fflush(stderr);
+				}
 				raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
 			}
 		}
