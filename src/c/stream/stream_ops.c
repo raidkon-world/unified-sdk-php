@@ -1263,7 +1263,19 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 					break;
 				}
 				raidkon_unified_stream_embed_deliver_deferred_on_stdout_read();
-				usleep(2000);
+				{
+					time_t now = time(NULL);
+					int remaining_ms;
+
+					if (now >= deadline) {
+						break;
+					}
+					remaining_ms = (int) ((deadline - now) * 1000);
+					if (remaining_ms <= 0) {
+						remaining_ms = 1;
+					}
+					(void) raidkon_unified_stream_blocking_wait_registered_polls(remaining_ms);
+				}
 				nbytes = php_stream_read(native, buf, count);
 				if (nbytes == 0 && php_stream_eof(native)) {
 					break;
