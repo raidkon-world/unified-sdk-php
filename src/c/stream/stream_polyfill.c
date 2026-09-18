@@ -3387,29 +3387,6 @@ static bool raidkon_stream_select_value_error_empty_arrays(void)
 	return strstr(Z_STRVAL_P(message), "No stream arrays were passed") != NULL;
 }
 
-static void raidkon_stream_select_retry_wait(zend_long sec, zend_long usec)
-{
-	int timeout_ms;
-
-	if (sec == 0 && usec == 0) {
-		return;
-	}
-
-	timeout_ms = (int) (sec * 1000 + usec / 1000);
-	if (timeout_ms <= 0 && (sec > 0 || usec > 0)) {
-		timeout_ms = 1;
-	}
-
-	for (;;) {
-		if (poll(NULL, 0, timeout_ms) >= 0) {
-			return;
-		}
-		if (errno != EINTR) {
-			return;
-		}
-	}
-}
-
 static php_stream *raidkon_stream_from_zval(zval *zv)
 {
 	php_stream *stream = NULL;
@@ -4245,6 +4222,16 @@ static rcg_embed_post_poll_relay_on_php_thread_fn raidkon_stream_post_poll_relay
 	return raidkon_stream_post_poll_relay_fn;
 }
 
+static int raidkon_stream_select_collect_native_backed_poll(
+	zval *arr,
+	bool watch_read,
+	bool watch_write,
+	bool watch_except,
+	struct pollfd *pfds,
+	int nfds,
+	int max_fds
+);
+
 static void raidkon_stream_select_embed_post_poll_wake_relay(struct pollfd *pfds, int nfds)
 {
 	rcg_embed_post_poll_relay_on_php_thread_fn relay_fn;
@@ -4278,6 +4265,8 @@ static void raidkon_stream_select_embed_blocking_wait(
 	raidkon_stream_select_watch watches[96];
 	int nfds;
 	int timeout_ms;
+	int global_wake_fd;
+	int poll_result;
 
 	if (sec == 0 && usec == 0) {
 		return;
@@ -4290,6 +4279,7 @@ static void raidkon_stream_select_embed_blocking_wait(
 
 	if (raidkon_stream_is_embed_host()) {
 		raidkon_unified_stream_embed_pump_stdout_stderr_relays();
+		raidkon_unified_stream_signal_registered_endpoint_polls();
 	}
 
 	nfds = 0;
@@ -4297,10 +4287,24 @@ static void raidkon_stream_select_embed_blocking_wait(
 	nfds += raidkon_stream_select_collect_poll(read, 1, 0, 0, pfds + nfds, watches + nfds, 96 - nfds);
 	nfds += raidkon_stream_select_collect_poll(write, 0, 1, 0, pfds + nfds, watches + nfds, 96 - nfds);
 	nfds += raidkon_stream_select_collect_poll(except, 0, 0, 1, pfds + nfds, watches + nfds, 96 - nfds);
+	nfds += raidkon_stream_select_collect_native_backed_poll(read, 1, 0, 0, pfds, nfds, 96);
+	nfds += raidkon_stream_select_collect_native_backed_poll(write, 0, 1, 0, pfds, nfds, 96);
+	nfds += raidkon_stream_select_collect_native_backed_poll(except, 0, 0, 1, pfds, nfds, 96);
+	nfds = raidkon_stream_select_append_global_wake_poll(pfds, nfds, 96);
+
+	global_wake_fd = raidkon_stream_embed_global_poll_wake_r_fd();
 
 	for (;;) {
-		if (poll(nfds > 0 ? pfds : NULL, (nfds_t) nfds, timeout_ms) >= 0) {
-			if (raidkon_stream_is_embed_host()) {
+		if (nfds == 0) {
+			poll_result = poll(NULL, 0, timeout_ms);
+		} else {
+			poll_result = poll(pfds, (nfds_t) nfds, timeout_ms);
+		}
+		if (poll_result >= 0) {
+			if (poll_result > 0 && nfds > 0
+				&& raidkon_stream_select_pollfds_have_poll_r_wake(pfds, nfds, global_wake_fd)) {
+				raidkon_stream_select_embed_post_poll_wake_relay(pfds, nfds);
+			} else if (raidkon_stream_is_embed_host()) {
 				raidkon_unified_stream_embed_pump_stdout_stderr_relays();
 			}
 			return;
@@ -5232,7 +5236,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 
 				if (Z_TYPE(ret) == IS_LONG && Z_LVAL(ret) == 0
 					&& raidkon_stream_has_watch_streams(read, write, except)) {
-					raidkon_stream_select_retry_wait(0, 1000);
+					raidkon_stream_select_embed_blocking_wait(read, write, except, 0, 1000);
 					zval_ptr_dtor(&err_before);
 					zval_ptr_dtor(&ret);
 					zval_ptr_dtor(&r);
@@ -5351,7 +5355,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				}
 				RETURN_LONG(0);
 			}
-			raidkon_stream_select_retry_wait(0, 1000);
+			raidkon_stream_select_embed_blocking_wait(read, write, except, 0, 1000);
 			zval_ptr_dtor(&err_before);
 			zval_ptr_dtor(&err_after);
 			zval_ptr_dtor(&ret);
