@@ -4130,7 +4130,14 @@ static int raidkon_stream_select_collect_poll(
 static void raidkon_stream_select_clear_array(zval *arr)
 {
 	if (arr && Z_TYPE_P(arr) == IS_ARRAY) {
-		zend_hash_clean(Z_ARRVAL_P(arr));
+		HashTable *ht = Z_ARRVAL_P(arr);
+
+		/* By-ref watch arrays may alias zend_empty_array (GC_IMMUTABLE, libphp r--p).
+		 * zend_hash_clean zeroes nNumUsed — write faults on immutable table. */
+		if (GC_FLAGS(ht) & GC_IMMUTABLE) {
+			return;
+		}
+		zend_hash_clean(ht);
 	}
 }
 
@@ -5090,15 +5097,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 		if (has_deadline) {
 			double remaining = deadline - raidkon_stream_now_seconds();
 			if (remaining <= 0.0) {
-				if (read && Z_TYPE_P(read) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(read));
-				}
-				if (write && Z_TYPE_P(write) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(write));
-				}
-				if (except && Z_TYPE_P(except) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(except));
-				}
+				raidkon_stream_select_clear_array(read);
+				raidkon_stream_select_clear_array(write);
+				raidkon_stream_select_clear_array(except);
 				if (embed_select_guard) {
 					raidkon_stream_embed_finish_embed_select_guard(&embed_select_guard, false);
 				}
@@ -5138,15 +5139,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 
 		if (!raidkon_stream_has_watch_streams(&r, &w, &e)) {
 			if (has_deadline && raidkon_stream_now_seconds() >= deadline) {
-				if (read && Z_TYPE_P(read) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(read));
-				}
-				if (write && Z_TYPE_P(write) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(write));
-				}
-				if (except && Z_TYPE_P(except) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(except));
-				}
+				raidkon_stream_select_clear_array(read);
+				raidkon_stream_select_clear_array(write);
+				raidkon_stream_select_clear_array(except);
 				if (embed_select_guard) {
 					raidkon_stream_embed_finish_embed_select_guard(&embed_select_guard, false);
 				}
@@ -5213,15 +5208,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				}
 
 				if (has_deadline && raidkon_stream_now_seconds() >= deadline) {
-					if (read && Z_TYPE_P(read) == IS_ARRAY) {
-						zend_hash_clean(Z_ARRVAL_P(read));
-					}
-					if (write && Z_TYPE_P(write) == IS_ARRAY) {
-						zend_hash_clean(Z_ARRVAL_P(write));
-					}
-					if (except && Z_TYPE_P(except) == IS_ARRAY) {
-						zend_hash_clean(Z_ARRVAL_P(except));
-					}
+					raidkon_stream_select_clear_array(read);
+					raidkon_stream_select_clear_array(write);
+					raidkon_stream_select_clear_array(except);
 					if (embed_select_guard) {
 						raidkon_stream_embed_finish_embed_select_guard(&embed_select_guard, false);
 					}
@@ -5341,15 +5330,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_stream_select)
 				)
 			)) {
 			if (has_deadline && raidkon_stream_now_seconds() >= deadline) {
-				if (read && Z_TYPE_P(read) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(read));
-				}
-				if (write && Z_TYPE_P(write) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(write));
-				}
-				if (except && Z_TYPE_P(except) == IS_ARRAY) {
-					zend_hash_clean(Z_ARRVAL_P(except));
-				}
+				raidkon_stream_select_clear_array(read);
+				raidkon_stream_select_clear_array(write);
+				raidkon_stream_select_clear_array(except);
 				if (embed_select_guard) {
 					raidkon_stream_embed_finish_embed_select_guard(&embed_select_guard, false);
 				}

@@ -2854,6 +2854,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	zend_object *spec = NULL, *option = NULL, *response, *process;
 	zval run_args[2], response_ret, process_ret, has_ctrl, create_args[1], resource_ret;
 	zval argv_from_string, *command_argv = NULL;
+	zval proc_open_mounted_env, proc_open_mounted_cwd;
+	bool proc_open_mounted_env_active = 0;
+	bool proc_open_mounted_cwd_active = 0;
 	zif_handler orig = raidkon_unified_orig_proc_open;
 
 	ZVAL_UNDEF(&response_ret);
@@ -2864,6 +2867,8 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	ZVAL_UNDEF(&run_args[0]);
 	ZVAL_UNDEF(&run_args[1]);
 	ZVAL_UNDEF(&argv_from_string);
+	ZVAL_UNDEF(&proc_open_mounted_env);
+	ZVAL_UNDEF(&proc_open_mounted_cwd);
 
 	ZEND_PARSE_PARAMETERS_START(3, 6)
 		Z_PARAM_ZVAL(command)
@@ -3102,10 +3107,16 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			}
 			if (spec) {
 				if (effective_env == &env_buf) {
-					env = effective_env;
+					ZVAL_COPY(&proc_open_mounted_env, &env_buf);
+					proc_open_mounted_env_active = 1;
+					env = &proc_open_mounted_env;
+					zval_ptr_dtor(&env_buf);
 				}
 				if (effective_cwd == &cwd_buf) {
-					cwd = effective_cwd;
+					ZVAL_COPY(&proc_open_mounted_cwd, &cwd_buf);
+					proc_open_mounted_cwd_active = 1;
+					cwd = &proc_open_mounted_cwd;
+					zval_ptr_dtor(&cwd_buf);
 				}
 				if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 					fprintf(stderr, "[embed] proc_open goto execute_registry\n");
@@ -3362,6 +3373,12 @@ proc_open_execute_registry:
 		ZVAL_UNDEF(&response_ret);
 		raidkon_exec_end_embed_proc_epoch(0);
 		raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
+		if (proc_open_mounted_env_active) {
+			zval_ptr_dtor(&proc_open_mounted_env);
+		}
+		if (proc_open_mounted_cwd_active) {
+			zval_ptr_dtor(&proc_open_mounted_cwd);
+		}
 		return;
 	}
 
@@ -3408,6 +3425,12 @@ proc_open_execute_registry:
 		ZVAL_UNDEF(&run_args[0]);
 		ZVAL_UNDEF(&run_args[1]);
 		raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
+		if (proc_open_mounted_env_active) {
+			zval_ptr_dtor(&proc_open_mounted_env);
+		}
+		if (proc_open_mounted_cwd_active) {
+			zval_ptr_dtor(&proc_open_mounted_cwd);
+		}
 		return;
 	}
 	zval_ptr_dtor(&has_ctrl);
@@ -3460,6 +3483,12 @@ proc_open_execute_registry:
 			ZVAL_UNDEF(&run_args[0]);
 			ZVAL_UNDEF(&run_args[1]);
 			raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
+			if (proc_open_mounted_env_active) {
+				zval_ptr_dtor(&proc_open_mounted_env);
+			}
+			if (proc_open_mounted_cwd_active) {
+				zval_ptr_dtor(&proc_open_mounted_cwd);
+			}
 			return;
 		}
 	}
@@ -3476,11 +3505,23 @@ proc_open_execute_registry:
 	if (Z_TYPE(resource_ret) != IS_RESOURCE) {
 		zval_ptr_dtor(&resource_ret);
 		raidkon_exec_proc_open_native_fallback(command, descriptor_spec, pipes, cwd, env, options, return_value);
+		if (proc_open_mounted_env_active) {
+			zval_ptr_dtor(&proc_open_mounted_env);
+		}
+		if (proc_open_mounted_cwd_active) {
+			zval_ptr_dtor(&proc_open_mounted_cwd);
+		}
 		return;
 	}
 
 	RETVAL_COPY_VALUE(&resource_ret);
 	ZVAL_UNDEF(&resource_ret);
+	if (proc_open_mounted_env_active) {
+		zval_ptr_dtor(&proc_open_mounted_env);
+	}
+	if (proc_open_mounted_cwd_active) {
+		zval_ptr_dtor(&proc_open_mounted_cwd);
+	}
 }
 
 static bool raidkon_exec_popen_via_shell_proc(zval *command, zval *mode, zval *return_value)
