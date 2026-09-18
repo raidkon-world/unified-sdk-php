@@ -396,18 +396,18 @@ void raidkon_exec_php_command_apply_direct_argv(zend_object *cmd, zval *argv)
 
 static zend_bool raidkon_exec_run_type_is(zval *run_type_zv, const char *case_name)
 {
-	zval *case_value;
+	zend_object *case_obj;
 
 	if (!run_type_zv || Z_TYPE_P(run_type_zv) != IS_OBJECT) {
 		return 0;
 	}
 
-	case_value = zend_enum_fetch_case_value(Z_OBJ_P(run_type_zv));
-	if (!case_value || Z_TYPE_P(case_value) != IS_STRING) {
+	case_obj = raidkon_exec_run_type_case(case_name);
+	if (!case_obj) {
 		return 0;
 	}
 
-	return zend_string_equals_cstr(Z_STR_P(case_value), case_name, strlen(case_name));
+	return Z_OBJ_P(run_type_zv) == case_obj;
 }
 
 static zend_bool raidkon_exec_name_is_php_interpreter(const char *name)
@@ -1438,7 +1438,6 @@ PHP_METHOD(ExecuteCommand, __construct)
 		ZVAL_OBJ(&run_type_zv, raidkon_exec_run_type_case("CMD"));
 	}
 	zend_update_property(raidkon_unified_exec_parser_command_ce, Z_OBJ_P(ZEND_THIS), "run_type", sizeof("run_type") - 1, &run_type_zv);
-	zval_ptr_dtor(&run_type_zv);
 
 	ZVAL_STR(&raw_zv, trimmed);
 	ZVAL_OBJ(&type_zv, raidkon_exec_part_type_case("COMMAND"));
