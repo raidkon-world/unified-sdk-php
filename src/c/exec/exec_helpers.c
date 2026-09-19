@@ -14,6 +14,7 @@
 #include <string.h>
 
 typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
+typedef void (*rcg_flush_selective_orphan_releases_fn)(void);
 
 typedef int (*raidkon_php_bridge_eval_is_active_fn)(void);
 
@@ -33,6 +34,23 @@ bool raidkon_exec_php_bridge_eval_is_active(void)
 	}
 
 	return fn != NULL && fn();
+}
+
+static void raidkon_exec_flush_selective_orphan_releases(void)
+{
+	static rcg_flush_selective_orphan_releases_fn fn = NULL;
+	static int resolved = 0;
+
+	if (!resolved) {
+		fn = (rcg_flush_selective_orphan_releases_fn) dlsym(
+			RTLD_DEFAULT,
+			"rcg_flush_selective_orphan_releases"
+		);
+		resolved = 1;
+	}
+	if (fn != NULL) {
+		fn();
+	}
 }
 
 bool raidkon_exec_is_embed_host_env(void)
@@ -151,6 +169,7 @@ void raidkon_exec_begin_embed_proc_epoch(void)
 void raidkon_exec_end_embed_proc_epoch(bool flush_handler_releases)
 {
 	if (raidkon_exec_php_bridge_eval_is_active()) {
+		raidkon_exec_flush_selective_orphan_releases();
 		raidkon_unified_stream_select_embed_force_reset();
 		raidkon_exec_request_ufsr_recover_after_embed_proc_epoch();
 		return;
