@@ -639,6 +639,26 @@ static void raidkon_exec_mount_subprocess_env(zval *env_in, zval *env_out)
 	}
 }
 
+static void raidkon_exec_promote_mounted_env(
+	zval *env_buf,
+	zval *effective_env,
+	zval *proc_open_mounted_env,
+	bool *proc_open_mounted_env_active,
+	zval **env
+)
+{
+	if (effective_env != env_buf) {
+		return;
+	}
+	if (*proc_open_mounted_env_active) {
+		zval_ptr_dtor(proc_open_mounted_env);
+	}
+	ZVAL_COPY(proc_open_mounted_env, env_buf);
+	*proc_open_mounted_env_active = 1;
+	*env = proc_open_mounted_env;
+	zval_ptr_dtor(env_buf);
+}
+
 static bool raidkon_exec_rewrite_launcher_proc_argv(zval *argv, zend_string *launcher)
 {
 	zval *script_zv, *entry_zv, new_argv, *extra;
@@ -3106,12 +3126,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 				}
 			}
 			if (spec) {
-				if (effective_env == &env_buf) {
-					ZVAL_COPY(&proc_open_mounted_env, &env_buf);
-					proc_open_mounted_env_active = 1;
-					env = &proc_open_mounted_env;
-					zval_ptr_dtor(&env_buf);
-				}
+				raidkon_exec_promote_mounted_env(
+					&env_buf, effective_env,
+					&proc_open_mounted_env, &proc_open_mounted_env_active, &env
+				);
 				if (effective_cwd == &cwd_buf) {
 					ZVAL_COPY(&proc_open_mounted_cwd, &cwd_buf);
 					proc_open_mounted_cwd_active = 1;
@@ -3147,12 +3165,6 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			return;
 			}
 		}
-		if (effective_env == &env_buf) {
-			zval_ptr_dtor(&env_buf);
-		}
-		if (effective_cwd == &cwd_buf) {
-			zval_ptr_dtor(&cwd_buf);
-		}
 		if (!command_argv
 			&& raidkon_exec_is_embed_host()
 			&& (
@@ -3167,9 +3179,19 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 				if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 					fprintf(stderr, "[embed] proc_open embed array route execute_registry\n");
 				}
+				raidkon_exec_promote_mounted_env(
+					&env_buf, effective_env,
+					&proc_open_mounted_env, &proc_open_mounted_env_active, &env
+				);
 				zval_ptr_dtor(&command_copy);
 				goto proc_open_execute_registry;
 			}
+		}
+		if (effective_env == &env_buf) {
+			zval_ptr_dtor(&env_buf);
+		}
+		if (effective_cwd == &cwd_buf) {
+			zval_ptr_dtor(&cwd_buf);
 		}
 		zval_ptr_dtor(&command_copy);
 		if (!command_argv) {
@@ -3238,7 +3260,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 					options, return_value
 				);
 			}
-			if (effective_env == &env_buf) {
+			if (fallthrough_execute) {
+				raidkon_exec_promote_mounted_env(
+					&env_buf, effective_env,
+					&proc_open_mounted_env, &proc_open_mounted_env_active, &env
+				);
+			} else if (effective_env == &env_buf) {
 				zval_ptr_dtor(&env_buf);
 			}
 			if (effective_cwd == &cwd_buf) {
@@ -3303,7 +3330,12 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 					options, return_value
 				);
 			}
-			if (effective_env == &env_buf) {
+			if (fallthrough_execute) {
+				raidkon_exec_promote_mounted_env(
+					&env_buf, effective_env,
+					&proc_open_mounted_env, &proc_open_mounted_env_active, &env
+				);
+			} else if (effective_env == &env_buf) {
 				zval_ptr_dtor(&env_buf);
 			}
 			if (effective_cwd == &cwd_buf) {
