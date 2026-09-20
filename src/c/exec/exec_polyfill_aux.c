@@ -1129,7 +1129,16 @@ PHP_METHOD(ProcPipeOrphanRegistry, retain)
 		}
 		zval_ptr_dtor(&closed_ret);
 		sid = (zend_ulong) Z_OBJ_HANDLE_P(stream_zv);
-		add_index_zval(&open, (zend_long) sid, stream_zv);
+		{
+			zval stream_copy;
+			/*
+			 * The registry outlives the retain() call. Borrowing stream_zv
+			 * here leaves a dangling object when the caller's pipeStreams
+			 * array is destroyed on return.
+			 */
+			ZVAL_COPY(&stream_copy, stream_zv);
+			add_index_zval(&open, (zend_long) sid, &stream_copy);
+		}
 	} ZEND_HASH_FOREACH_END();
 
 	if (zend_hash_num_elements(Z_ARRVAL(open)) == 0) {

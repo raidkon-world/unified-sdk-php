@@ -3857,7 +3857,6 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 						 * toExportProcArray() copy via compiled-variables. */
 						ZVAL_COPY(&stream_copy, stream_zv);
 						add_next_index_zval(&pipe_streams, &stream_copy);
-						zval_ptr_dtor(&stream_copy);
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
