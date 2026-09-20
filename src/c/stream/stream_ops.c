@@ -856,13 +856,14 @@ static bool raidkon_h01_p1_diag_enabled(void)
 	return diag != NULL && strcmp(diag, "1") == 0;
 }
 
-static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
+static size_t raidkon_unified_blocking_wait_drain_poll_r(int fd)
 {
 	char buf[64];
 	int flags;
+	size_t drained = 0;
 
 	if (fd < 0) {
-		return;
+		return 0;
 	}
 
 	if (raidkon_h01_p1_diag_enabled()) {
@@ -890,18 +891,22 @@ static void raidkon_unified_blocking_wait_drain_poll_r(int fd)
 		if (n <= 0) {
 			break;
 		}
+		drained += (size_t) n;
 	}
 
 	if (raidkon_h01_p1_diag_enabled()) {
 		fprintf(stderr, "[H01-P1] drain_poll_r exit fd=%d\n", fd);
 		fflush(stderr);
 	}
+	return drained;
 }
 
 static bool raidkon_unified_poll_revents_require_eviction(short revents)
 {
 	return (revents & (POLLHUP | POLLERR | POLLNVAL)) != 0;
 }
+
+static unsigned long raidkon_h01_hup_evict_count;
 
 int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 {
@@ -1009,9 +1014,10 @@ int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 
 		for (i = 0; i < nfds; i++) {
 			bool evict = raidkon_unified_poll_revents_require_eviction(pfds[i].revents);
+			size_t drained = 0;
 
 			if (pfds[i].revents & POLLIN) {
-				raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
+				drained = raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
 			} else if (evict) {
 				if (raidkon_h01_p1_diag_enabled()) {
 					fprintf(
@@ -1022,7 +1028,7 @@ int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 					);
 					fflush(stderr);
 				}
-				raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
+				drained = raidkon_unified_blocking_wait_drain_poll_r(pfds[i].fd);
 			}
 
 			/*
@@ -1030,7 +1036,25 @@ int raidkon_unified_stream_blocking_wait_registered_polls(int timeout_ms)
 			 * endpoint_id==0 is the process-global wake fd, not registry state.
 			 */
 			if (evict && endpoint_ids[i] != 0) {
+				unsigned int registry_before =
+					(unsigned int) zend_hash_num_elements(&raidkon_endpoint_poll_registry);
+
+				raidkon_h01_hup_evict_count++;
 				raidkon_unified_stream_unregister_endpoint_poll((int) endpoint_ids[i]);
+				if (raidkon_h01_p1_diag_enabled()) {
+					fprintf(
+						stderr,
+						"[H01-EVICT] HUP_EVICT endpoint_id=%lu fd=%d revents=0x%x drained_bytes=%zu registry_before=%u registry_after=%u total=%lu\n",
+						(unsigned long) endpoint_ids[i],
+						pfds[i].fd,
+						pfds[i].revents,
+						drained,
+						registry_before,
+						(unsigned int) zend_hash_num_elements(&raidkon_endpoint_poll_registry),
+						raidkon_h01_hup_evict_count
+					);
+					fflush(stderr);
+				}
 			}
 		}
 	}
