@@ -13,7 +13,10 @@
 #include "exec_helpers.h"
 #include "../bootstrap.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #define RAIDKON_BASE_PROCESS_INTERFACE "raidkon\\unified\\polyfill\\exec\\interfaces\\BaseProcessInterface"
 
@@ -21,12 +24,35 @@ typedef struct {
 	zend_object *handler;
 	zend_bool closed;
 	zend_bool orphan_retained;
+	zend_bool release_decided;
+	zend_bool release_handler;
 } raidkon_unified_process_resource_data;
 
 static int le_raidkon_unified_process;
 
 static HashTable raidkon_deferred_process_handlers;
 static HashTable raidkon_deferred_process_resource_destroys;
+static uint32_t raidkon_process_release_depth;
+
+static bool raidkon_process_diag_enabled(void)
+{
+	const char *enabled = getenv("RCG_EMBED_PROC_DIAG");
+
+	return enabled != NULL && strcmp(enabled, "1") == 0;
+}
+
+static void raidkon_process_diag(const char *format, ...)
+{
+	va_list args;
+
+	if (!raidkon_process_diag_enabled()) {
+		return;
+	}
+
+	va_start(args, format);
+	(void) vdprintf(9, format, args);
+	va_end(args);
+}
 
 static zend_class_entry *raidkon_unified_process_lookup_interface_ce(const char *name)
 {
@@ -131,12 +157,31 @@ static void raidkon_unified_process_handler_close(zend_object *handler)
 
 static bool raidkon_unified_process_should_release_handler(zend_object *handler)
 {
+	bool release;
+
 	if (!handler) {
 		return 0;
 	}
 
 	if (raidkon_unified_process_instanceof(handler, RAIDKON_BASE_PROCESS_INTERFACE)) {
-		return raidkon_unified_process_handler_bool(handler, "shouldReleaseHandlerWhenResourceDestroyed");
+		raidkon_process_diag(
+			"[unified-release] enter depth=%u handler=%u\n",
+			(unsigned int) raidkon_process_release_depth,
+			(unsigned int) handler->handle
+		);
+		raidkon_process_release_depth++;
+		release = raidkon_unified_process_handler_bool(
+			handler,
+			"shouldReleaseHandlerWhenResourceDestroyed"
+		);
+		raidkon_process_release_depth--;
+		raidkon_process_diag(
+			"[unified-release] exit depth=%u handler=%u result=%d\n",
+			(unsigned int) raidkon_process_release_depth,
+			(unsigned int) handler->handle,
+			release ? 1 : 0
+		);
+		return release;
 	}
 
 	return 1;
@@ -148,7 +193,17 @@ static void raidkon_unified_process_resource_wrapper_free(raidkon_unified_proces
 		return;
 	}
 
-	if (data->handler && (!data->closed || raidkon_unified_process_should_release_handler(data->handler))) {
+	if (
+		data->handler
+		&& (
+			!data->closed
+			|| (
+				data->release_decided
+					? data->release_handler
+					: raidkon_unified_process_should_release_handler(data->handler)
+			)
+		)
+	) {
 		OBJ_RELEASE(data->handler);
 		data->handler = NULL;
 	}
@@ -164,6 +219,13 @@ static void raidkon_unified_process_resource_dtor(zend_resource *res)
 		return;
 	}
 
+	raidkon_process_diag(
+		"[unified-resource] dtor res=%u handler=%u closed=%d orphan=%d\n",
+		(unsigned int) res->handle,
+		data->handler ? (unsigned int) data->handler->handle : 0,
+		data->closed ? 1 : 0,
+		data->orphan_retained ? 1 : 0
+	);
 	if (!data->closed && data->handler) {
 		if (raidkon_unified_process_should_close_handler(data->handler)) {
 			raidkon_unified_process_handler_close(data->handler);
@@ -236,6 +298,8 @@ zend_resource *raidkon_unified_process_resource_create(zend_object *handler)
 	data = ecalloc(1, sizeof(*data));
 	data->handler = handler;
 	data->closed = 0;
+	data->release_decided = 0;
+	data->release_handler = 0;
 	GC_ADDREF(handler);
 
 	res = zend_register_resource(data, le_raidkon_unified_process);
@@ -256,6 +320,18 @@ void raidkon_unified_process_resource_mark_closed(zval *value)
 	}
 
 	data->closed = 1;
+}
+
+void raidkon_unified_process_resource_mark_release_decision(zval *value, bool release)
+{
+	raidkon_unified_process_resource_data *data = raidkon_unified_process_resource_data_from(value);
+
+	if (!data) {
+		return;
+	}
+
+	data->release_decided = 1;
+	data->release_handler = release ? 1 : 0;
 }
 
 void raidkon_unified_process_resource_mark_orphan_retained(zval *value)

@@ -3893,7 +3893,15 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				"shouldReleaseHandlerWhenResourceDestroyed"
 			);
 
-			if (should_release_fn) {
+			/*
+			 * With no open orphan pipes, proc_close has completed the whole
+			 * process epoch. Do not re-enter the PHP release hook from the
+			 * later resource destructor; the handler can be released now.
+			 * The hook remains authoritative for retained orphan resources.
+			 */
+			if (!has_open_pipes_before_close) {
+				ZVAL_TRUE(&should_release);
+			} else if (should_release_fn) {
 				zend_call_known_function(should_release_fn, unified, unified->ce, &should_release, 0, NULL, NULL);
 			} else {
 				ZVAL_FALSE(&should_release);
@@ -3904,6 +3912,10 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_close)
 				RETURN_THROWS();
 			}
 
+			raidkon_unified_process_resource_mark_release_decision(
+				process,
+				Z_TYPE(should_release) == IS_TRUE
+			);
 			raidkon_unified_process_resource_mark_closed(process);
 
 			/* Match polyfill/exec/func.inc: destroy resource first, then orphan retain. */

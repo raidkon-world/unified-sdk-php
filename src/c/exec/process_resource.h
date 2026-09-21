@@ -17,6 +17,7 @@ bool raidkon_unified_process_resource_is(zval *value);
 zend_object *raidkon_unified_process_resource_get_handler(zval *value);
 
 void raidkon_unified_process_resource_mark_closed(zval *value);
+void raidkon_unified_process_resource_mark_release_decision(zval *value, bool release);
 
 void raidkon_unified_process_resource_mark_orphan_retained(zval *value);
 
