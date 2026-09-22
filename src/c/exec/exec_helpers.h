@@ -40,6 +40,8 @@ void raidkon_exec_drain_deferred_php_shutdowns(void);
 
 void raidkon_unified_flush_deferred_process_resources(void);
 
+void raidkon_exec_diag(const char *event);
+
 bool raidkon_exec_php_bridge_eval_is_active(void);
 
 bool raidkon_exec_is_embed_host_env(void);

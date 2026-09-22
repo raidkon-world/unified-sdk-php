@@ -16,6 +16,7 @@
 #include "fs/ufsr/ufsr_internal.h"
 #include "exec/exec.h"
 #include "exec/exec_ini.h"
+#include "exec/exec_helpers.h"
 #include "stream/stream.h"
 #include "http/http.h"
 #include "async/async.h"
@@ -68,12 +69,14 @@ PHP_MINIT_FUNCTION(raidkon_unified)
 
 PHP_MSHUTDOWN_FUNCTION(raidkon_unified)
 {
+	raidkon_exec_diag("raidkon-mshutdown-begin");
 	raidkon_unified_service_bridge_mshutdown(module_number, type);
 	raidkon_unified_stream_mshutdown(module_number, type);
 	raidkon_unified_exec_mshutdown(module_number, type);
 	raidkon_unified_fs_mshutdown(module_number, type);
 	raidkon_unified_http_mshutdown();
 	raidkon_unified_spl_mshutdown();
+	raidkon_exec_diag("raidkon-mshutdown-end");
 	return SUCCESS;
 }
 
@@ -90,12 +93,14 @@ PHP_RINIT_FUNCTION(raidkon_unified)
 
 PHP_RSHUTDOWN_FUNCTION(raidkon_unified)
 {
+	raidkon_exec_diag("raidkon-rshutdown-begin");
 	raidkon_async_rshutdown();
 	raidkon_unified_http_rshutdown();
 	raidkon_unified_exec_rshutdown();
 	raidkon_unified_service_bridge_rshutdown();
 	raidkon_unified_stream_rshutdown();
 	raidkon_unified_fs_rshutdown();
+	raidkon_exec_diag("raidkon-rshutdown-end");
 	return SUCCESS;
 }
 

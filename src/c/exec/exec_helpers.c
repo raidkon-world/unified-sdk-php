@@ -12,6 +12,8 @@
 #include "ext/standard/php_filestat.h"
 
 #include <string.h>
+#include <stdio.h>
+#include <time.h>
 
 typedef void (*rcg_drain_deferred_php_shutdowns_fn)(void);
 typedef void (*rcg_flush_selective_orphan_releases_fn)(void);
@@ -19,6 +21,27 @@ typedef void (*rcg_flush_selective_orphan_releases_fn)(void);
 typedef int (*raidkon_php_bridge_eval_is_active_fn)(void);
 
 static volatile sig_atomic_t raidkon_exec_ufsr_recover_pending = 0;
+
+void raidkon_exec_diag(const char *event)
+{
+	const char *enabled = getenv("RCG_EMBED_PROC_DIAG");
+	const char *worker_timing = getenv("RCG_EMBED_WORKER_TIMING");
+	struct timespec now;
+
+	if ((!enabled || strcmp(enabled, "1") != 0)
+		&& (!worker_timing || strcmp(worker_timing, "1") != 0)) {
+		return;
+	}
+	if (!event) {
+		return;
+	}
+	clock_gettime(CLOCK_REALTIME, &now);
+	if (dprintf(9, "[embed-c] ts=%lld.%09ld event=%s\n",
+		(long long) now.tv_sec, now.tv_nsec, event) < 0) {
+		dprintf(2, "[embed-c] ts=%lld.%09ld event=%s\n",
+			(long long) now.tv_sec, now.tv_nsec, event);
+	}
+}
 
 bool raidkon_exec_php_bridge_eval_is_active(void)
 {
@@ -110,17 +133,21 @@ void raidkon_exec_drain_deferred_php_shutdowns(void)
 	}
 
 	if (drain != NULL) {
+		raidkon_exec_diag("deferred-shutdown-drain-begin");
 		drain();
+		raidkon_exec_diag("deferred-shutdown-drain-end");
 	}
 }
 
 void raidkon_unified_flush_deferred_process_resources(void)
 {
+	raidkon_exec_diag("deferred-process-resources-begin");
 	raidkon_unified_process_resource_flush_deferred_handler_releases();
 
 	if (!raidkon_exec_php_bridge_eval_is_active()) {
 		raidkon_unified_process_resource_flush_deferred_destroys();
 	}
+	raidkon_exec_diag("deferred-process-resources-end");
 }
 
 void raidkon_exec_request_ufsr_recover_after_embed_proc_epoch(void)

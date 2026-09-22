@@ -377,6 +377,7 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 	if (zend_hash_num_elements(&raidkon_deferred_process_handlers) == 0) {
 		return;
 	}
+	raidkon_exec_diag("deferred-handler-release-begin");
 
 	zend_gc_collect_cycles();
 
@@ -404,6 +405,7 @@ void raidkon_unified_process_resource_flush_deferred_handler_releases(void)
 	} ZEND_HASH_FOREACH_END();
 
 	zend_hash_clean(&raidkon_deferred_process_handlers);
+	raidkon_exec_diag("deferred-handler-release-end");
 }
 
 void raidkon_unified_process_resource_destroy(zval *value)
@@ -443,6 +445,7 @@ void raidkon_unified_process_resource_flush_deferred_destroys(void)
 	if (zend_hash_num_elements(&raidkon_deferred_process_resource_destroys) == 0) {
 		return;
 	}
+	raidkon_exec_diag("deferred-resource-destroy-begin");
 
 	ZEND_HASH_FOREACH_NUM_KEY_PTR(&raidkon_deferred_process_resource_destroys, key, res) {
 		if (res) {
@@ -451,6 +454,7 @@ void raidkon_unified_process_resource_flush_deferred_destroys(void)
 	} ZEND_HASH_FOREACH_END();
 
 	zend_hash_clean(&raidkon_deferred_process_resource_destroys);
+	raidkon_exec_diag("deferred-resource-destroy-end");
 }
 
 void raidkon_unified_process_resource_release_handler(zend_object *handler)
