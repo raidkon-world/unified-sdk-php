@@ -145,7 +145,7 @@ typedef struct {
 } raidkon_ufsr_payload_plan_t;
 
 typedef struct {
-	php_stream *stream;
+	int fd;
 	zend_string *path;
 	bool writable;
 	zend_object std;
@@ -231,6 +231,7 @@ int raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size);
 void raidkon_ufsr_image_sync(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_flock(raidkon_ufsr_image_object *img, int operation);
+php_stream *raidkon_ufsr_open_host_file(const char *path, const char *mode);
 void raidkon_ufsr_image_close(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_ensure_open(raidkon_ufsr_image_object *img);
 
@@ -256,6 +257,9 @@ zend_string *raidkon_ufsr_internal_path_dirname(zend_string *internal);
 zend_string *raidkon_ufsr_internal_path_basename(zend_string *internal);
 zend_string *raidkon_ufsr_internal_path_join(zend_string *parent, zend_string *name);
 int raidkon_ufsr_internal_path_depth(zend_string *internal);
+/* fromPath/segments: объявлены в bindings, определены в ufsr_format.c */
+zend_string *raidkon_ufsr_internal_path_from_path(zend_string *mount_path, zend_string *path);
+void raidkon_ufsr_internal_path_segments(zend_string *path, zval *return_value);
 
 /* path hasher */
 uint64_t raidkon_ufsr_path_hash(zend_string *internal_path, uint64_t seed);
@@ -416,6 +420,20 @@ bool raidkon_ufsr_buckets_write_all(
 );
 
 /* freelist */
+bool raidkon_ufsr_freelist_read(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t free_cluster_offset,
+	raidkon_ufsr_free_range_t **out_ranges,
+	int *out_count
+);
+bool raidkon_ufsr_freelist_write(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t free_cluster_offset,
+	raidkon_ufsr_free_range_t *ranges,
+	int count
+);
 uint64_t raidkon_ufsr_freelist_total_free_bytes(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -460,7 +478,51 @@ void raidkon_ufsr_sidecar_cleanup_locks(
 bool raidkon_ufsr_directory_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset);
 void raidkon_ufsr_directory_release_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset);
 
+/* sidecar locks (SidecarLocks PHP-биндинги) */
+zend_string *raidkon_ufsr_sidecar_base_path(raidkon_ufsr_image_object *img);
+zend_string *raidkon_ufsr_sidecar_dirent_lock_path(raidkon_ufsr_image_object *img, uint64_t parent_offset);
+zend_string *raidkon_ufsr_sidecar_freelist_lock_path(raidkon_ufsr_image_object *img, const char *lock_type, uint64_t range_start);
+bool raidkon_ufsr_sidecar_reserved_prefixes(
+	raidkon_ufsr_image_object *img,
+	const char *lock_type,
+	raidkon_ufsr_free_range_t **out,
+	int *out_count
+);
+bool raidkon_ufsr_sidecar_overlaps_reserved(uint64_t start, uint64_t length, raidkon_ufsr_free_range_t *reserved, int reserved_count);
+bool raidkon_ufsr_sidecar_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset, int attempts);
+void raidkon_ufsr_sidecar_release_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset);
+bool raidkon_ufsr_sidecar_acquire_freelist_lock(
+	raidkon_ufsr_image_object *img,
+	const char *lock_type,
+	uint64_t range_start,
+	uint64_t reserved_bytes,
+	int attempts
+);
+void raidkon_ufsr_sidecar_release_freelist_lock(raidkon_ufsr_image_object *img, const char *lock_type, uint64_t range_start);
+
 /* index / directory / payload writers */
+uint64_t raidkon_ufsr_directory_end_offset_field_abs(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t parent_page_offset
+);
+uint64_t raidkon_ufsr_directory_children_physical_end(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t parent_page_offset
+);
+bool raidkon_ufsr_payload_can_write_in_place(
+	const raidkon_ufsr_resolved_entry_t *entry,
+	const raidkon_ufsr_clusters_t *clusters,
+	int new_size
+);
+bool raidkon_ufsr_payload_write_in_place(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	const raidkon_ufsr_resolved_entry_t *entry,
+	const char *data,
+	size_t data_len
+);
 bool raidkon_ufsr_index_read_header(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,

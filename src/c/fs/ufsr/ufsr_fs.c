@@ -1125,7 +1125,9 @@ PHP_METHOD(raidkon_ufsr_fs, __construct)
 
 	fs = raidkon_ufsr_fs_from_obj(Z_OBJ_P(getThis()));
 	ZVAL_COPY(&fs->image, image_zv);
-	fs->mount_path = zend_string_copy(mount);
+	/* Реестр держит объект после уничтожения zval вызывающего.
+	 * Отдельная аллокация, а не общий refcount с этим zval. */
+	fs->mount_path = zend_string_init(ZSTR_VAL(mount), ZSTR_LEN(mount), 0);
 	fs->allow_write = allow_write;
 	img = raidkon_ufsr_fs_image(fs);
 	if (!img) {

@@ -2692,7 +2692,7 @@ static PHP_METHOD(ResourceStream, isReadableForSelect)
 
 	php_stream_from_zval_no_verify(stream, &intern->rs);
 	if (stream) {
-		if (raidkon_unified_stream_data_from(stream)) {
+		if (raidkon_unified_stream_has_raidkon_data(stream)) {
 			select_fd = raidkon_unified_stream_select_poll_fd_nosync(stream, false);
 		} else {
 			php_socket_t os_fd;

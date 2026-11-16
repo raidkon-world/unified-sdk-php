@@ -27,11 +27,11 @@ PHP_METHOD(AliasRegistry, register)
 		Z_PARAM_STR_OR_NULL(default_stream)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], mount);
+	ZVAL_STR_COPY(&args[0], mount);
 	ZVAL_COPY(&args[1], dest);
 	ZVAL_BOOL(&args[2], replace);
 	if (default_stream) {
-		ZVAL_STR(&args[3], default_stream);
+		ZVAL_STR_COPY(&args[3], default_stream);
 	} else {
 		ZVAL_NULL(&args[3]);
 	}
@@ -57,8 +57,9 @@ PHP_METHOD(AliasRegistry, unregister)
 		Z_PARAM_STR(mount)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], mount);
+	ZVAL_STR_COPY(&args[0], mount);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\alias\\unregister", args, 1, return_value) != SUCCESS) {
+		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
 	}
 	zval_ptr_dtor(&args[0]);
@@ -81,7 +82,7 @@ PHP_METHOD(AliasRegistry, has)
 		Z_PARAM_STR(mount)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], mount);
+	ZVAL_STR_COPY(&args[0], mount);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\alias\\has", args, 1, &ret) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
@@ -110,7 +111,7 @@ PHP_METHOD(AliasRegistry, resolve)
 		Z_PARAM_STR(path)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], path);
+	ZVAL_STR_COPY(&args[0], path);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\alias\\resolve", args, 1, &ret) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
@@ -163,7 +164,7 @@ PHP_METHOD(FsRegistry, register)
 		Z_PARAM_LONG(priority)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], prefix);
+	ZVAL_STR_COPY(&args[0], prefix);
 	ZVAL_COPY(&args[1], handler);
 	ZVAL_LONG(&args[2], priority);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\registry\\register", args, 3, return_value) != SUCCESS) {
@@ -203,7 +204,7 @@ PHP_METHOD(FsRegistry, unregisterByPrefix)
 		Z_PARAM_STR(prefix)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], prefix);
+	ZVAL_STR_COPY(&args[0], prefix);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\registry\\unregisterByPrefix", args, 1, return_value) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
@@ -228,7 +229,7 @@ PHP_METHOD(FsRegistry, has)
 		Z_PARAM_STR(prefix)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], prefix);
+	ZVAL_STR_COPY(&args[0], prefix);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\registry\\has", args, 1, &ret) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();
@@ -257,7 +258,7 @@ PHP_METHOD(FsRegistry, get)
 		Z_PARAM_STR(prefix)
 	ZEND_PARSE_PARAMETERS_END();
 
-	ZVAL_STR(&args[0], prefix);
+	ZVAL_STR_COPY(&args[0], prefix);
 	if (raidkon_spl_fs_call_ns_func("raidkon\\unified\\fs\\handler\\registry\\get", args, 1, &ret) != SUCCESS) {
 		zval_ptr_dtor(&args[0]);
 		RETURN_THROWS();

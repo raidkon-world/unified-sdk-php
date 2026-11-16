@@ -33,7 +33,12 @@ int raidkon_ufsr_pack_session_staged_path_compare(const void *a, const void *b)
 	const raidkon_ufsr_pack_session_flush_item_t *ia = (const raidkon_ufsr_pack_session_flush_item_t *) a;
 	const raidkon_ufsr_pack_session_flush_item_t *ib = (const raidkon_ufsr_pack_session_flush_item_t *) b;
 
-	return zend_string_case_compare(ia->internal, ib->internal);
+	/* zend_string_case_compare не существует в публичном API PHP 8.x —
+	 * используем побайтовое сравнение (детерминированный порядок упаковки). */
+	return zend_binary_strcmp(
+		ZSTR_VAL(ia->internal), ZSTR_LEN(ia->internal),
+		ZSTR_VAL(ib->internal), ZSTR_LEN(ib->internal)
+	);
 }
 
 static zend_object_handlers raidkon_ufsr_pack_session_handlers;

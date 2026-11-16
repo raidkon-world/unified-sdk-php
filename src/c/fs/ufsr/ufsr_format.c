@@ -308,14 +308,21 @@ zend_string *raidkon_ufsr_internal_path_norm(zend_string *path)
 			continue;
 		}
 		if (seg_len == 2 && seg_start[0] == '.' && seg_start[1] == '.') {
-			/* pop last segment */
-			size_t cur = ZSTR_LEN(out.s);
-			while (cur > 0 && ZSTR_VAL(out.s)[cur - 1] != '/') {
-				cur--;
-			}
-			if (cur > 0) {
-				out.s = zend_string_realloc(out.s, cur, 0);
-				ZSTR_LEN(out.s) = cur;
+			/* pop last segment; ведущий ".." при пустом буфере просто отбрасывается */
+			if (out.s) {
+				size_t cur = ZSTR_LEN(out.s);
+
+				while (cur > 0 && ZSTR_VAL(out.s)[cur - 1] != '/') {
+					cur--;
+				}
+				if (cur > 0) {
+					out.s = zend_string_realloc(out.s, cur, 0);
+					ZSTR_LEN(out.s) = cur;
+				} else {
+					zend_string_release(out.s);
+					out.s = NULL;
+					first = 1;
+				}
 			}
 			seg_start = p + i + 1;
 			continue;
@@ -330,6 +337,45 @@ zend_string *raidkon_ufsr_internal_path_norm(zend_string *path)
 	smart_str_0(&out);
 
 	return out.s ? out.s : ZSTR_EMPTY_ALLOC();
+}
+
+zend_string *raidkon_ufsr_internal_path_from_path(zend_string *mount_path, zend_string *path)
+{
+	/* Эталон: InternalPath::fromPath() — нормализуем путь и переводим
+	 * в internal-вид относительно mount. Путь вне mount → NULL. */
+	zend_string *norm = raidkon_ufsr_internal_path_norm(path);
+	zend_string *out;
+
+	if (ZSTR_LEN(norm) == 0) {
+		zend_string_release(norm);
+
+		return NULL;
+	}
+	out = raidkon_ufsr_internal_path_to_internal(mount_path, norm);
+	zend_string_release(norm);
+
+	return out;
+}
+
+void raidkon_ufsr_internal_path_segments(zend_string *path, zval *return_value)
+{
+	/* Эталон: InternalPath::segments() — список непустых сегментов,
+	 * без разрешения "." и ".." (это делает norm()). */
+	const char *p = ZSTR_VAL(path);
+	size_t len = ZSTR_LEN(path);
+	size_t start = 0;
+	size_t i;
+
+	array_init(return_value);
+	for (i = 0; i <= len; i++) {
+		if (i < len && p[i] != '/') {
+			continue;
+		}
+		if (i > start) {
+			add_next_index_stringl(return_value, p + start, i - start);
+		}
+		start = i + 1;
+	}
 }
 
 zend_string *raidkon_ufsr_internal_path_to_internal(zend_string *mount_path, zend_string *canonical_path)

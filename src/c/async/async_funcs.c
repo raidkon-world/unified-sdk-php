@@ -50,7 +50,10 @@ static const zend_function_entry raidkon_async_timeout_fire_def[] = {
 	ZEND_FE_END
 };
 
-PHP_FUNCTION(sleep)
+/* C-имя отличается от PHP-имени: zif_sleep конфликтует с ядром PHP
+ * (ext/standard/basic_functions.c) при статической линковке libphp.a.
+ * PHP-имя задаётся в ZEND_NS_FALIAS ниже: raidkon\unified\async\sleep. */
+PHP_FUNCTION(raidkon_async_sleep)
 {
 	zend_long ms;
 	zend_fiber *fiber;
@@ -244,7 +247,7 @@ PHP_FUNCTION(await)
 }
 
 static const zend_function_entry raidkon_async_functions[] = {
-	ZEND_NS_FALIAS("raidkon\\unified\\async", sleep, sleep, arginfo_raidkon_async_sleep)
+	ZEND_NS_FALIAS("raidkon\\unified\\async", sleep, raidkon_async_sleep, arginfo_raidkon_async_sleep)
 	ZEND_NS_FALIAS("raidkon\\unified\\async", timeout, timeout, arginfo_raidkon_async_timeout)
 	ZEND_FE_END
 };

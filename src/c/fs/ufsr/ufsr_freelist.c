@@ -119,6 +119,67 @@ static bool raidkon_ufsr_freelist_write_ranges(
 	return 1;
 }
 
+bool raidkon_ufsr_freelist_read(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t free_cluster_offset,
+	raidkon_ufsr_free_range_t **out_ranges,
+	int *out_count
+)
+{
+	raidkon_ufsr_range_t *ranges = NULL;
+	int count = 0;
+	int i;
+
+	*out_ranges = NULL;
+	*out_count = 0;
+	if (!raidkon_ufsr_freelist_read_ranges(img, clusters, free_cluster_offset, &ranges, &count)) {
+		return 0;
+	}
+	if (count > 0) {
+		raidkon_ufsr_free_range_t *out = safe_emalloc((size_t) count, sizeof(raidkon_ufsr_free_range_t), 0);
+
+		for (i = 0; i < count; i++) {
+			out[i].start = ranges[i].start;
+			out[i].end = ranges[i].end;
+		}
+		*out_ranges = out;
+	}
+	if (ranges) {
+		efree(ranges);
+	}
+	*out_count = count;
+
+	return 1;
+}
+
+bool raidkon_ufsr_freelist_write(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t free_cluster_offset,
+	raidkon_ufsr_free_range_t *ranges,
+	int count
+)
+{
+	raidkon_ufsr_range_t *converted = NULL;
+	bool ok;
+	int i;
+
+	if (count > 0) {
+		converted = safe_emalloc((size_t) count, sizeof(raidkon_ufsr_range_t), 0);
+		for (i = 0; i < count; i++) {
+			converted[i].start = ranges[i].start;
+			converted[i].end = ranges[i].end;
+		}
+	}
+	ok = raidkon_ufsr_freelist_write_ranges(img, clusters, free_cluster_offset, converted, count);
+	if (converted) {
+		efree(converted);
+	}
+
+	return ok;
+}
+
 bool raidkon_ufsr_freelist_append_range(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -176,7 +237,7 @@ uint64_t raidkon_ufsr_freelist_total_free_bytes(
 	return total;
 }
 
-static zend_string *raidkon_ufsr_sidecar_base_path(raidkon_ufsr_image_object *img)
+zend_string *raidkon_ufsr_sidecar_base_path(raidkon_ufsr_image_object *img)
 {
 	const char *path = ZSTR_VAL(img->path);
 	size_t len = ZSTR_LEN(img->path);
@@ -207,7 +268,21 @@ static bool raidkon_ufsr_overlaps_reserved(uint64_t start, uint64_t length, raid
 	return 0;
 }
 
-static int raidkon_ufsr_sidecar_reserved_prefixes(
+bool raidkon_ufsr_sidecar_overlaps_reserved(uint64_t start, uint64_t length, raidkon_ufsr_free_range_t *reserved, int reserved_count)
+{
+	uint64_t end = start + length;
+	int i;
+
+	for (i = 0; i < reserved_count; i++) {
+		if (start < reserved[i].end && end > reserved[i].start) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+static int raidkon_ufsr_sidecar_reserved_prefixes_ranges(
 	raidkon_ufsr_image_object *img,
 	const char *lock_type,
 	raidkon_ufsr_range_t **out,
@@ -276,7 +351,7 @@ static int raidkon_ufsr_sidecar_reserved_prefixes(
 				}
 				start = (uint64_t) strtol(found, NULL, 10);
 			}
-			fh = php_stream_open_wrapper(ZSTR_VAL(path), "rb", 0, NULL);
+			fh = raidkon_ufsr_open_host_file(ZSTR_VAL(path), "rb");
 			if (!fh) {
 				continue;
 			}
@@ -306,6 +381,106 @@ static int raidkon_ufsr_sidecar_reserved_prefixes(
 	return 1;
 }
 
+bool raidkon_ufsr_sidecar_reserved_prefixes(
+	raidkon_ufsr_image_object *img,
+	const char *lock_type,
+	raidkon_ufsr_free_range_t **out,
+	int *out_count
+)
+{
+	raidkon_ufsr_range_t *ranges = NULL;
+	int count = 0;
+	int i;
+
+	*out = NULL;
+	*out_count = 0;
+	if (!raidkon_ufsr_sidecar_reserved_prefixes_ranges(img, lock_type, &ranges, &count)) {
+		return 0;
+	}
+	if (count > 0) {
+		raidkon_ufsr_free_range_t *converted = safe_emalloc((size_t) count, sizeof(raidkon_ufsr_free_range_t), 0);
+
+		for (i = 0; i < count; i++) {
+			converted[i].start = ranges[i].start;
+			converted[i].end = ranges[i].end;
+		}
+		*out = converted;
+	}
+	if (ranges) {
+		efree(ranges);
+	}
+	*out_count = count;
+
+	return 1;
+}
+
+zend_string *raidkon_ufsr_sidecar_dirent_lock_path(raidkon_ufsr_image_object *img, uint64_t parent_offset)
+{
+	smart_str path = {0};
+
+	smart_str_appendl(&path, ZSTR_VAL(img->path), ZSTR_LEN(img->path));
+	smart_str_appendl(&path, ".dirent.", sizeof(".dirent.") - 1);
+	smart_str_append_long(&path, (zend_long) parent_offset);
+	smart_str_appendl(&path, ".lock", sizeof(".lock") - 1);
+	smart_str_0(&path);
+
+	return path.s;
+}
+
+zend_string *raidkon_ufsr_sidecar_freelist_lock_path(raidkon_ufsr_image_object *img, const char *lock_type, uint64_t range_start)
+{
+	smart_str path = {0};
+
+	smart_str_appendl(&path, ZSTR_VAL(img->path), ZSTR_LEN(img->path));
+	smart_str_appendl(&path, ".freelist.", sizeof(".freelist.") - 1);
+	smart_str_appendl(&path, lock_type, strlen(lock_type));
+	smart_str_appendc(&path, '.');
+	smart_str_append_long(&path, (zend_long) range_start);
+	smart_str_appendl(&path, ".lock", sizeof(".lock") - 1);
+	smart_str_0(&path);
+
+	return path.s;
+}
+
+static bool raidkon_ufsr_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset, int attempts);
+static void raidkon_ufsr_release_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset);
+static bool raidkon_ufsr_acquire_freelist_lock(
+	raidkon_ufsr_image_object *img,
+	const char *lock_type,
+	uint64_t range_start,
+	uint64_t reserved_bytes,
+	int attempts
+);
+
+bool raidkon_ufsr_sidecar_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset, int attempts)
+{
+	return raidkon_ufsr_acquire_dirent_lock(img, parent_offset, attempts);
+}
+
+void raidkon_ufsr_sidecar_release_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset)
+{
+	raidkon_ufsr_release_dirent_lock(img, parent_offset);
+}
+
+bool raidkon_ufsr_sidecar_acquire_freelist_lock(
+	raidkon_ufsr_image_object *img,
+	const char *lock_type,
+	uint64_t range_start,
+	uint64_t reserved_bytes,
+	int attempts
+)
+{
+	return raidkon_ufsr_acquire_freelist_lock(img, lock_type, range_start, reserved_bytes, attempts);
+}
+
+void raidkon_ufsr_sidecar_release_freelist_lock(raidkon_ufsr_image_object *img, const char *lock_type, uint64_t range_start)
+{
+	zend_string *path = raidkon_ufsr_sidecar_freelist_lock_path(img, lock_type, range_start);
+
+	unlink(ZSTR_VAL(path));
+	zend_string_release(path);
+}
+
 static bool raidkon_ufsr_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset, int attempts)
 {
 	smart_str path = {0};
@@ -317,7 +492,7 @@ static bool raidkon_ufsr_acquire_dirent_lock(raidkon_ufsr_image_object *img, uin
 	smart_str_appendl(&path, ".lock", sizeof(".lock") - 1);
 	smart_str_0(&path);
 	for (i = 0; i < attempts; i++) {
-		php_stream *fh = php_stream_open_wrapper(ZSTR_VAL(path.s), "c+b", 0, NULL);
+		php_stream *fh = raidkon_ufsr_open_host_file(ZSTR_VAL(path.s), "c+b");
 
 		if (!fh) {
 			usleep(50000);
@@ -369,7 +544,7 @@ static bool raidkon_ufsr_acquire_freelist_lock(
 	smart_str_appendl(&path, ".lock", sizeof(".lock") - 1);
 	smart_str_0(&path);
 	for (i = 0; i < attempts; i++) {
-		php_stream *fh = php_stream_open_wrapper(ZSTR_VAL(path.s), "c+b", 0, NULL);
+		php_stream *fh = raidkon_ufsr_open_host_file(ZSTR_VAL(path.s), "c+b");
 		zend_off_t size;
 
 		if (!fh) {
@@ -478,7 +653,7 @@ static uint64_t raidkon_ufsr_freelist_try_allocate(
 	int i;
 
 	raidkon_ufsr_freelist_read_ranges(img, clusters, list_offset, &ranges, &range_count);
-	raidkon_ufsr_sidecar_reserved_prefixes(img, lock_type, &reserved, &reserved_count);
+	raidkon_ufsr_sidecar_reserved_prefixes_ranges(img, lock_type, &reserved, &reserved_count);
 	for (i = 0; i < range_count; i++) {
 		uint64_t len = ranges[i].end - ranges[i].start;
 

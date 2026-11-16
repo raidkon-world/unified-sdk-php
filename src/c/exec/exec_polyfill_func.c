@@ -517,10 +517,26 @@ void raidkon_exec_flush_pending_stream_select_stdin(void)
 	zval_ptr_dtor(&ret);
 }
 
+/* Go-хост phpbin экспортирует мост. Статический phpbin-static его не содержит:
+ * polyfill proc_open тогда ждёт EmbedExecuter и зависает на pipe. */
+static bool raidkon_exec_go_embed_bridge_present(void)
+{
+	static int resolved = 0;
+	static bool present = 0;
+
+	if (!resolved) {
+		present = dlsym(RTLD_DEFAULT, "php_bridge_eval_is_active") != NULL
+			|| dlsym(RTLD_DEFAULT, "rcg_php_bridge_eval_is_active") != NULL;
+		resolved = 1;
+	}
+
+	return present;
+}
+
 static bool raidkon_exec_proc_open_should_use_polyfill(zval *cwd)
 {
 	if (raidkon_exec_is_embed_host()) {
-		return 1;
+		return raidkon_exec_go_embed_bridge_present();
 	}
 	if (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0) {
 		return 0;
@@ -2165,6 +2181,22 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_shell_exec)
 	if (Z_TYPE_P(command) != IS_STRING) {
 		RETURN_NULL();
 	}
+	/* Нет Go-моста — команда оболочки выполняется процессом ОС.
+	 * Полифилл разбирает строку в ExecuteSpec и без моста роняет which/composer. */
+	if (raidkon_exec_is_embed_host() && !raidkon_exec_go_embed_bridge_present()) {
+		zval native_args[1], native_ret;
+
+		ZVAL_COPY(&native_args[0], command);
+		if (raidkon_unified_exec_native_call("shell_exec", native_args, 1, &native_ret) != SUCCESS) {
+			zval_ptr_dtor(&native_args[0]);
+			RETURN_NULL();
+		}
+		zval_ptr_dtor(&native_args[0]);
+		if (Z_TYPE(native_ret) == IS_STRING) {
+			RETURN_STR(Z_STR(native_ret));
+		}
+		RETURN_NULL();
+	}
 	spec = raidkon_exec_spec_from_string(Z_STR_P(command));
 	if (!spec) {
 		RETURN_NULL();
@@ -2903,7 +2935,22 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 	if (!raidkon_exec_proc_open_should_use_polyfill(cwd)) {
 		zval command_work, argv_from_string;
 		zval *effective_command = command;
+		zval real_cwd;
+		bool real_cwd_active = 0;
 		bool need_dtor = 0;
+		char real_cwd_path[4096];
+
+		/* Статический embed: cwd теста — виртуальный /container/app, на диске его нет.
+		 * libc-cwd остаётся каталогом phpbin, оттуда ./phpbin запускается. */
+		if (raidkon_exec_is_embed_host()
+			&& (!cwd || Z_TYPE_P(cwd) != IS_STRING || Z_STRLEN_P(cwd) == 0
+				|| access(Z_STRVAL_P(cwd), X_OK) != 0)
+			&& getcwd(real_cwd_path, sizeof(real_cwd_path)) != NULL
+		) {
+			ZVAL_STRING(&real_cwd, real_cwd_path);
+			cwd = &real_cwd;
+			real_cwd_active = 1;
+		}
 
 		if (Z_TYPE_P(command) == IS_ARRAY
 			&& raidkon_exec_proc_open_should_quiet_stdin_job(command, descriptor_spec)
@@ -2925,7 +2972,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 			need_dtor = 1;
 		}
 
-		if (need_dtor || !orig) {
+		if (real_cwd_active || need_dtor || !orig) {
 			raidkon_exec_proc_open_native_fallback(
 				effective_command, descriptor_spec, pipes, cwd, env, options, return_value
 			);
@@ -2934,6 +2981,9 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		}
 		if (need_dtor) {
 			zval_ptr_dtor(effective_command);
+		}
+		if (real_cwd_active) {
+			zval_ptr_dtor(&real_cwd);
 		}
 		return;
 	}

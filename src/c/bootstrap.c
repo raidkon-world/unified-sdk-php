@@ -73,6 +73,8 @@ static zend_string *raidkon_unified_bootstrap_read_file(const char *path)
 bool raidkon_unified_bootstrap_compile_module(const char *inc_path)
 {
 	zend_file_handle file_handle;
+
+	memset(&file_handle, 0, sizeof(file_handle));
 	zend_op_array *op_array;
 	zend_execute_data *orig_execute_data = EG(current_execute_data);
 	zend_string *code = NULL;
@@ -91,6 +93,7 @@ bool raidkon_unified_bootstrap_compile_module(const char *inc_path)
 		code = NULL;
 		zend_stream_init_filename(&file_handle, inc_path);
 		op_array = zend_compile_file(&file_handle, ZEND_INCLUDE);
+		/* Как compile_filename() в php-src: handle больше не нужен после компиляции. */
 		zend_destroy_file_handle(&file_handle);
 	} else {
 		zend_string *prefixed = zend_string_alloc(ZSTR_LEN(code) + 7, 0);

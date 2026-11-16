@@ -126,7 +126,7 @@ void raidkon_ufsr_index_record_free(raidkon_ufsr_index_record_t *rec)
 	}
 }
 
-static uint64_t raidkon_ufsr_directory_end_offset_field_abs(
+uint64_t raidkon_ufsr_directory_end_offset_field_abs(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
 	uint64_t parent_page_offset
@@ -152,7 +152,7 @@ static uint64_t raidkon_ufsr_directory_end_offset_field_abs(
 	}
 }
 
-static uint64_t raidkon_ufsr_directory_children_physical_end(
+uint64_t raidkon_ufsr_directory_children_physical_end(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
 	uint64_t parent_page_offset
@@ -566,7 +566,26 @@ bool raidkon_ufsr_payload_allocate_and_write(
 	return 1;
 }
 
-static bool raidkon_ufsr_payload_write_in_place(
+bool raidkon_ufsr_payload_can_write_in_place(
+	const raidkon_ufsr_resolved_entry_t *entry,
+	const raidkon_ufsr_clusters_t *clusters,
+	int new_size
+)
+{
+	/* Эталон: PayloadWriter::canWriteInPlace() — перезапись возможна,
+	 * только если новый размер не превышает уже занятый под payload. */
+	(void) clusters;
+	if (new_size < 0) {
+		return 0;
+	}
+	if ((uint64_t) new_size > entry->size) {
+		return 0;
+	}
+
+	return entry->content_offset != 0;
+}
+
+bool raidkon_ufsr_payload_write_in_place(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
 	const raidkon_ufsr_resolved_entry_t *entry,

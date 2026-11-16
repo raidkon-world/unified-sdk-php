@@ -309,9 +309,10 @@ bool raidkon_fs_handler_path_has_registered(const char *path, size_t path_len)
 	if (path_len >= 2) {
 		for (size_t i = 0; i + 1 < path_len; i++) {
 			if (path[i] == '/' && path[i + 1] == '.') {
-				norm = raidkon_fs_normalize_mount_path(
-					zend_string_init(path, path_len, 0)
-				);
+				zend_string *raw = zend_string_init(path, path_len, 0);
+
+				norm = raidkon_fs_normalize_mount_path(raw);
+				zend_string_release(raw);
 				check_path = ZSTR_VAL(norm);
 				check_len = ZSTR_LEN(norm);
 				break;

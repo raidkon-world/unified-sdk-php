@@ -14,7 +14,8 @@ zend_object *raidkon_unified_stream_unwrap_proxy_handler(zend_object *handler);
 php_stream *raidkon_unified_stream_create(zend_object *handler);
 
 bool raidkon_unified_stream_is_io_selectable(php_stream *stream);
-void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write);
+/** true, если stream — наш ResourceStream/ProxyStream (has abstract data). */
+bool raidkon_unified_stream_has_raidkon_data(php_stream *stream);void raidkon_unified_stream_sync_poll_pipe(php_stream *stream, bool watch_write);
 void raidkon_unified_stream_register_endpoint_poll(int endpoint_id, php_stream *stream);
 void raidkon_unified_stream_unregister_endpoint_poll(int endpoint_id);
 void raidkon_unified_stream_signal_poll_for_endpoint(int endpoint_id);

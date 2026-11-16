@@ -668,6 +668,15 @@ static raidkon_unified_stream_data *raidkon_unified_stream_data_from(php_stream 
 	return (raidkon_unified_stream_data *) stream->abstract;
 }
 
+bool raidkon_unified_stream_has_raidkon_data(php_stream *stream)
+{
+	if (!stream || !stream->abstract) {
+		return 0;
+	}
+
+	return raidkon_unified_stream_data_from(stream) != NULL;
+}
+
 typedef struct {
 	php_stream *stream;
 } raidkon_endpoint_poll_entry;
