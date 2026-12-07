@@ -57,18 +57,26 @@ jobs:
       - name: Build (alpine)
         if: matrix.distro == 'alpine'
         run: |
+          # Собственный runner у каждой matrix-джобы, но .build/ пишется в
+          # workspace. Собираем в контейнерной копии и выносим .so через
+          # отдельный writable-mount, чтобы не задеть glibc-артефакты debian.
+          mkdir -p "${{ github.workspace }}/.artifacts"
           docker run --rm \
-            -v "${{ github.workspace }}:/work" \
+            -v "${{ github.workspace }}:/src:ro" \
+            -v "${{ github.workspace }}/.artifacts:/out" \
             -w /work \
             ${{ matrix.image }} \
             sh -eux -c '
               apk add --no-cache $PHPIZE_DEPS bash
+              cp -a /src /work
+              rm -rf /work/.artifacts
               ./scripts/build.sh
               VERSION="$(tr -d "[:space:]" < VERSION)"
-              cp -f .build/dist/raidkon_unified.so "raidkon-unified.alpine-${VERSION}.so"
-              php -d "extension=$(pwd)/raidkon-unified.alpine-${VERSION}.so" \
+              cp -f .build/dist/raidkon_unified.so "/out/raidkon-unified.alpine-${VERSION}.so"
+              php -d "extension=/out/raidkon-unified.alpine-${VERSION}.so" \
                 -r "echo raidkon\\unified\\version();"
             '
+          cp -f "${{ github.workspace }}/.artifacts/"*.so "${{ github.workspace }}/"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
