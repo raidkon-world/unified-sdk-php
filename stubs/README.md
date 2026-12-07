@@ -16,18 +16,18 @@ Runtime — C-расширение `.so` (`.so`-only; `reference/php-inc/` не 
 }
 ```
 
-### VCS (приватный репозиторий unified-php)
+### VCS (приватный репозиторий unified-sdk-php)
 
 ```json
 {
     "repositories": [
         {
             "type": "vcs",
-            "url": "git@github.com:raidkon/unified-php.git"
+            "url": "git@github.com:raidkon-world/unified-sdk-php.git"
         }
     ],
     "require-dev": {
-        "raidkon/unified-php-stubs": "1.0.0"
+        "raidkon/unified-php-stubs": "0.1.0"
     }
 }
 ```

@@ -36,5 +36,5 @@ GitHub Actions (`.github/workflows/build-release.yml`) собирает `.so` п
 В monorepo `module-data-bridge` подключается как git submodule:
 
 ```
-ext/raidkon-unified/sdk/php → git@github.com:raidkon/unified-php.git
+ext/raidkon-unified/sdk/php → git@github.com:raidkon-world/unified-sdk-php.git
 ```

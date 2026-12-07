@@ -12,7 +12,7 @@
 
 | Этап | Результат |
 |------|-----------|
-| Вынос исходников | Код из `module-data-bridge/ext/raidkon-unified/sdk/php` перенесён в `git@github.com:raidkon/unified-php.git` |
+| Вынос исходников | Код из `module-data-bridge/ext/raidkon-unified/sdk/php` перенесён в `git@github.com:raidkon-world/unified-sdk-php.git` |
 | Submodule | В monorepo тот же путь подключён как git submodule |
 | Первый релиз | `VERSION` = `1.0.0`, тег `v1.0.0`, артефакты `raidkon-unified-1.0.0.so` (glibc/bookworm) и `raidkon-unified.alpine.1.0.0.so` (musl/Alpine) |
 | CI | GitHub Actions собирает `.so` для PHP 8.4 и публикует Release по тегу `v*` |
@@ -37,7 +37,7 @@ module-data-bridge/
 ```ini
 [submodule "ext/raidkon-unified/sdk/php"]
     path = ext/raidkon-unified/sdk/php
-    url = git@github.com:raidkon/unified-php.git
+    url = git@github.com:raidkon-world/unified-sdk-php.git
 ```
 
 ### Клонирование и обновление submodule
@@ -250,7 +250,7 @@ ext/raidkon-unified/sdk/php → ./scripts/build.sh (или phpize/configure/make
     "repositories": [
         {
             "type": "vcs",
-            "url": "git@github.com:raidkon/unified-php.git"
+            "url": "git@github.com:raidkon-world/unified-sdk-php.git"
         }
     ],
     "require-dev": {
