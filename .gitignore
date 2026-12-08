@@ -44,3 +44,7 @@ conftest.*
 /.idea/
 /.vscode/
 /vendor/
+
+# Локальные каталоги вывода CI-джоб (alpine/debian артефакты).
+.alpine-out/
+.artifacts/

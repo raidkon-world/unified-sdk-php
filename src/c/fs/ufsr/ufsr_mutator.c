@@ -6,6 +6,7 @@
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_smart_str.h"
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include <time.h>
 

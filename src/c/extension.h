@@ -1,10 +1,18 @@
 #ifndef PHP_RAIDKON_UNIFIED_H
 #define PHP_RAIDKON_UNIFIED_H
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
 extern zend_module_entry raidkon_unified_module_entry;
 #define phpext_raidkon_unified_ptr &raidkon_unified_module_entry
 
-#define PHP_RAIDKON_UNIFIED_VERSION "1.0.12"
+/* Версия приходит из VERSION через configure (src/config.m4).
+ * Фолбэк — для сборок без autoconf (например, ручной gcc-прогон в тестах). */
+#ifndef PHP_RAIDKON_UNIFIED_VERSION
+#define PHP_RAIDKON_UNIFIED_VERSION "dev"
+#endif
 #define PHP_RAIDKON_UNIFIED_EXTNAME "raidkon_unified"
 
 #ifdef ZTS

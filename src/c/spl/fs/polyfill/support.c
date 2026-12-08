@@ -5,9 +5,22 @@
 #include "polyfill_internal.h"
 #include "polyfill.h"
 #include "ext/spl/spl_exceptions.h"
+#include "Zend/zend_operators.h"
 
 #include <stdarg.h>
 #include <stdio.h>
+
+/*
+ * zend_hash_sort ожидает bucket_compare_func_t (Bucket *, Bucket *), тогда как
+ * zend_compare принимает zval *. Передача zend_compare напрямую — несовместимый
+ * тип указателя на функцию: GCC 12 (Debian) выдаёт warning, GCC 14 (Alpine)
+ * считает это ошибкой и сборка падает. Та же обёртка уже используется в
+ * fs/ufsr/ufsr_bindings.c.
+ */
+static int raidkon_polyfill_fs_bucket_compare(Bucket *a, Bucket *b)
+{
+	return zend_compare(&a->val, &b->val);
+}
 
 zend_class_entry *raidkon_polyfill_fs_lookup_class(const char *name)
 {
@@ -211,7 +224,7 @@ bool raidkon_polyfill_fs_spl_dir_entries(zend_string *path, zval *return_value)
 	}
 	zval_ptr_dtor(&entities);
 
-	zend_hash_sort(Z_ARRVAL(tail), zend_compare, 0);
+	zend_hash_sort(Z_ARRVAL(tail), raidkon_polyfill_fs_bucket_compare, 0);
 
 	array_init(return_value);
 	add_index_str(return_value, 0, zend_string_init(".", 1, 0));

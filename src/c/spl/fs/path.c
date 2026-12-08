@@ -4,6 +4,7 @@
 
 #include "common.h"
 #include "fs.h"
+#include "../../bootstrap.h"
 #include "../../bootstrap_internal.h"
 
 #define RAIDKON_FS_NS "raidkon\\unified\\fs"

@@ -13,6 +13,7 @@
 
 #include "php.h"
 #include "exec_internal.h"
+#include "exec_helpers.h"
 #include "exec_manifest.h"
 #include "exec_polyfill_func.h"
 #include "process_resource.h"

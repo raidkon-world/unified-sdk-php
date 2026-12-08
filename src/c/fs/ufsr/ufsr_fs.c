@@ -1414,9 +1414,18 @@ PHP_METHOD(raidkon_ufsr_fs, hash)
 		Z_PARAM_STR(algorithm)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_call_method_with_1_params(
-		Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "getContent", &content, path
-	);
+	{
+		// zend_call_method_with_1_params ожидает zval *, а path после
+		// Z_PARAM_STR — это zend_string *. Передача строки напрямую —
+		// несовместимый тип аргумента: GCC 14 (Alpine) считает это ошибкой.
+		zval path_zv;
+		ZVAL_STR_COPY(&path_zv, path);
+
+		zend_call_method_with_1_params(
+			Z_OBJ_P(getThis()), Z_OBJCE_P(getThis()), NULL, "getContent", &content, &path_zv
+		);
+		zval_ptr_dtor(&path_zv);
+	}
 	if (EG(exception) || Z_TYPE(content) != IS_STRING) {
 		zval_ptr_dtor(&content);
 		RETURN_NULL();

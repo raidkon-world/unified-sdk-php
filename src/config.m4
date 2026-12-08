@@ -3,6 +3,17 @@ PHP_ARG_ENABLE([raidkon_unified], whether to enable Raidkon Unified support,
 
 if test "$PHP_RAIDKON_UNIFIED" != "no"; then
   AC_DEFINE(HAVE_RAIDKON_UNIFIED, 1, [Have Raidkon Unified])
+
+  dnl Версия берётся из VERSION, а не хардкодится: иначе raidkon\unified\version()
+  dnl расходится с тегом релиза (было 1.0.12 при VERSION=0.1.0).
+  RAIDKON_UNIFIED_VERSION="$(cat "$srcdir/VERSION" 2>/dev/null | tr -d '[:space:]')"
+  if test -z "$RAIDKON_UNIFIED_VERSION"; then
+    RAIDKON_UNIFIED_VERSION="dev"
+  fi
+  AC_MSG_NOTICE([raidkon_unified version: $RAIDKON_UNIFIED_VERSION])
+  AC_DEFINE_UNQUOTED([PHP_RAIDKON_UNIFIED_VERSION], ["$RAIDKON_UNIFIED_VERSION"],
+    [Raidkon Unified version from VERSION file])
+
   PHP_CHECK_LIBRARY(curl, curl_easy_init, [
     PHP_ADD_LIBRARY(curl, 1, RAIDKON_UNIFIED_SHARED_LIBADD)
     AC_DEFINE(HAVE_HTTP_TRANSPORT_CURL, 1, [Have libcurl for HTTP transport])

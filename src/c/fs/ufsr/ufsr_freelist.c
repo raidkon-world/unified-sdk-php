@@ -8,6 +8,7 @@
 #include "Zend/zend_smart_str.h"
 #include <fcntl.h>
 #include <string.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 typedef struct {
