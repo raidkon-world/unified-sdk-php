@@ -212,7 +212,7 @@ C-bootstrap: [`src/c/http/bootstrap.c`](../src/c/http/bootstrap.c) (регист
 
 ## Интеграция в backend (план)
 
-Образ **`zetep-php-crypt`** и embed-сборки (`go-embed-php-demo`) сегодня компилируют расширение из submodule-пути:
+Образ **`zetep-php-crypt`** и embed-сборки (`embed-runtime`) сегодня компилируют расширение из submodule-пути:
 
 ```
 ext/raidkon-unified/sdk/php → ./scripts/build.sh (или phpize/configure/make)
@@ -221,7 +221,7 @@ ext/raidkon-unified/sdk/php → ./scripts/build.sh (или phpize/configure/make
 **Целевая схема** (на выбор при сборке Docker):
 
 1. **Release-артефакт** — скачать `raidkon-unified-<VERSION>.so` (glibc) или `raidkon-unified.alpine.<VERSION>.so` (Alpine) с GitHub Release и положить в `extension_dir` образа (быстрее, воспроизводимо по версии).
-2. **Сборка из submodule** — как сейчас в [`go-embed-php-demo/scripts/build-php-extensions.sh`](../../../go-embed-php-demo/scripts/build-php-extensions.sh): `build_unified()` → только `.so` в `extension_dir`.
+2. **Сборка из submodule** — как сейчас в [`embed-runtime/scripts/build-php-extensions.sh`](../../../embed-runtime/scripts/build-php-extensions.sh): `build_unified()` → только `.so` в `extension_dir`.
 
 В обоих случаях runtime — **только** C-расширение; `reference/php-inc/` не разворачивается в `extension_dir` (см. [reference/README.md](../reference/README.md)).
 

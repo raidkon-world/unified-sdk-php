@@ -69,5 +69,5 @@ module-data-bridge/
 
 Потребители (Docker, embed):
 
-- `go-embed-php-demo/scripts/build-php-extensions.sh`
-- `go-embed-php-demo/Dockerfile`
+- `embed-runtime/scripts/build-php-extensions.sh`
+- `embed-runtime/Dockerfile`
