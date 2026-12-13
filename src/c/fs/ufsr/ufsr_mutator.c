@@ -181,8 +181,8 @@ static bool raidkon_ufsr_mutator_create_entry_impl(
 		plan.page_type = RAIDKON_UFSR_PAGE_TYPE_DIR;
 		plan.pages = 1;
 		plan.total_bytes = 0;
-		plan.page_offsets = ecalloc(1, sizeof(int));
-		plan.page_offsets[0] = (int) content_offset;
+		plan.page_offsets = ecalloc(1, sizeof(int64_t));
+		plan.page_offsets[0] = (int64_t) content_offset;
 		plan.page_offset_count = 1;
 	} else {
 		if (!raidkon_ufsr_payload_allocate_and_write(

@@ -123,7 +123,7 @@ bool raidkon_ufsr_image_ensure_open(raidkon_ufsr_image_object *img)
 }
 
 static bool raidkon_ufsr_image_write_fd(
-	raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len
+	raidkon_ufsr_image_object *img, int64_t offset, const char *bytes, size_t len
 )
 {
 	size_t pos = 0;
@@ -144,7 +144,7 @@ static bool raidkon_ufsr_image_write_fd(
 }
 
 static size_t raidkon_ufsr_image_read_fd(
-	raidkon_ufsr_image_object *img, int offset, char *buf, size_t len
+	raidkon_ufsr_image_object *img, int64_t offset, char *buf, size_t len
 )
 {
 	size_t pos = 0;
@@ -164,7 +164,7 @@ static size_t raidkon_ufsr_image_read_fd(
 	return pos;
 }
 
-zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset, int length)
+zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int64_t offset, int64_t length)
 {
 	char buf[8192];
 	size_t to_read;
@@ -173,8 +173,8 @@ zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset,
 	if (!img || img->fd < 0 || length <= 0) {
 		return ZSTR_EMPTY_ALLOC();
 	}
-	if (length > (int) sizeof(buf)) {
-		zend_string *out = zend_string_alloc(length, 0);
+	if (length > (int64_t) sizeof(buf)) {
+		zend_string *out = zend_string_alloc((size_t) length, 0);
 
 		got = raidkon_ufsr_image_read_fd(img, offset, ZSTR_VAL(out), (size_t) length);
 		if (got == 0) {
@@ -196,7 +196,7 @@ zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset,
 	return zend_string_init(buf, got, 0);
 }
 
-bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len)
+bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int64_t offset, const char *bytes, size_t len)
 {
 	if (!img || img->fd < 0 || !img->writable) {
 		raidkon_ufsr_throw_runtime("image is read-only");
@@ -212,12 +212,12 @@ bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const 
 	return 1;
 }
 
-bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len)
+bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int64_t offset, const char *bytes, size_t len)
 {
 	return raidkon_ufsr_image_write(img, offset, bytes, len);
 }
 
-int raidkon_ufsr_image_size(raidkon_ufsr_image_object *img)
+int64_t raidkon_ufsr_image_size(raidkon_ufsr_image_object *img)
 {
 	struct stat st;
 
@@ -228,10 +228,10 @@ int raidkon_ufsr_image_size(raidkon_ufsr_image_object *img)
 		return 0;
 	}
 
-	return (int) st.st_size;
+	return (int64_t) st.st_size;
 }
 
-int raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img)
+int64_t raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img)
 {
 	if (!img || !img->path) {
 		return raidkon_ufsr_image_size(img);
@@ -241,7 +241,7 @@ int raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img)
 	return raidkon_ufsr_image_size(img);
 }
 
-bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size)
+bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int64_t size)
 {
 	if (!img || img->fd < 0 || !img->writable) {
 		raidkon_ufsr_throw_runtime("image is read-only");

@@ -84,7 +84,7 @@ bool raidkon_ufsr_zval_to_resolved_entry(zval *zv, raidkon_ufsr_resolved_entry_t
 	out->size = (uint64_t) size;
 	out->content_offset = (uint64_t) content_offset;
 	out->parent_page_offset = (uint64_t) parent_page_offset;
-	out->child_offset = (int) child_offset;
+	out->child_offset = (int64_t) child_offset;
 	{
 		zval symlink_rv;
 		zval *symlink_zv;
@@ -665,7 +665,7 @@ PHP_METHOD(raidkon_ufsr_payload_writer, canWriteInPlace)
 		RETURN_THROWS();
 	}
 	{
-		bool ok = raidkon_ufsr_payload_can_write_in_place(&entry, &clusters, (int) new_size);
+		bool ok = raidkon_ufsr_payload_can_write_in_place(&entry, &clusters, (int64_t) new_size);
 
 		raidkon_ufsr_resolved_entry_free(&entry);
 		RETURN_BOOL(ok);
@@ -842,7 +842,7 @@ PHP_METHOD(raidkon_ufsr_child_record, patchPayloadMeta)
 		RETURN_THROWS();
 	}
 	if (!raidkon_ufsr_child_patch_payload_meta(
-		img, &clusters, (int) child_offset, (uint64_t) size, (int) cluster_type,
+		img, &clusters, (int64_t) child_offset, (uint64_t) size, (int) cluster_type,
 		(int) pages, (uint64_t) content_offset
 	)) {
 		RETURN_THROWS();

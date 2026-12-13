@@ -107,7 +107,7 @@ static bool raidkon_ufsr_encode_chain(
 				chunks->chunks[i], chunk_len
 			);
 		}
-		if (!raidkon_ufsr_image_write(img, (int) offsets[i], ZSTR_VAL(page), ZSTR_LEN(page))) {
+		if (!raidkon_ufsr_image_write(img, (int64_t) offsets[i], ZSTR_VAL(page), ZSTR_LEN(page))) {
 			zend_string_release(page);
 
 			return 0;

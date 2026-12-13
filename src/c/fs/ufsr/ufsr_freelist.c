@@ -611,7 +611,7 @@ bool raidkon_ufsr_freelist_grow_image(
 			if (new_size <= old_size) {
 				new_size = old_size + (uint64_t) need_bytes + 4096;
 			}
-			if (!raidkon_ufsr_image_truncate(img, (int) new_size)) {
+			if (!raidkon_ufsr_image_truncate(img, (int64_t) new_size)) {
 				raidkon_ufsr_image_flock(img, LOCK_UN);
 
 				return 0;

@@ -326,7 +326,7 @@ static bool raidkon_ufsr_resolve_hydrate_from_index(
 	raidkon_ufsr_child_record_t child;
 	zend_string *base;
 
-	if (!raidkon_ufsr_child_read(img, clusters, (int) child_offset, &child)) {
+	if (!raidkon_ufsr_child_read(img, clusters, (int64_t) child_offset, &child)) {
 		return 0;
 	}
 	if (child.deleted) {

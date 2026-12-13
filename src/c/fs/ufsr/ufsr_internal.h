@@ -53,16 +53,16 @@ typedef struct {
 	uint64_t page_offset;
 	int page_type;
 	int cluster_type;
-	int page_size_bytes;
-	int content_offset;
-	int content_size;
+	int64_t page_size_bytes;
+	int64_t content_offset;
+	int64_t content_size;
 	uint64_t next_offset;
 	bool is_continuation;
 	uint64_t chain_start_offset;
 } raidkon_ufsr_page_view_t;
 
 typedef struct {
-	int offset;
+	int64_t offset;
 	int type;
 	bool deleted;
 	uint32_t create_at;
@@ -82,7 +82,7 @@ typedef struct {
 typedef struct {
 	zend_string *parent_path;
 	uint64_t end_offset;
-	int children_start;
+	int64_t children_start;
 } raidkon_ufsr_directory_header_t;
 
 typedef struct {
@@ -91,11 +91,11 @@ typedef struct {
 	uint64_t bucket_count;
 	uint64_t min_hash;
 	uint64_t max_hash;
-	int bucket_table_offset;
+	int64_t bucket_table_offset;
 } raidkon_ufsr_index_header_t;
 
 typedef struct {
-	int offset;
+	int64_t offset;
 	uint64_t hash;
 	zend_string *path;
 	uint64_t parent_offset;
@@ -115,7 +115,7 @@ typedef struct {
 	uint64_t size;
 	uint64_t content_offset;
 	uint64_t parent_page_offset;
-	int child_offset;
+	int64_t child_offset;
 	zend_string *symlink_target;
 } raidkon_ufsr_resolved_entry_t;
 
@@ -139,8 +139,8 @@ typedef struct {
 	int cluster_type;
 	int page_type;
 	int pages;
-	int total_bytes;
-	int *page_offsets;
+	int64_t total_bytes;
+	int64_t *page_offsets;
 	int page_offset_count;
 } raidkon_ufsr_payload_plan_t;
 
@@ -190,7 +190,7 @@ typedef struct {
 	zval owner_fs;
 	zend_string *owner_path;
 	uint64_t native_content_offset;
-	int native_logical_size;
+	int64_t native_logical_size;
 	zval read_range;
 	zval persist;
 	zval persist_append;
@@ -210,10 +210,10 @@ extern zend_class_entry *raidkon_ufsr_content_stream_ce;
 extern zend_class_entry *raidkon_ufsr_image_mutator_ce;
 
 /* wire */
-uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int offset);
-uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int offset);
-uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int offset);
-uint64_t raidkon_ufsr_wire_u64le(const char *bytes, size_t len, int offset);
+uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int64_t offset);
+uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int64_t offset);
+uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int64_t offset);
+uint64_t raidkon_ufsr_wire_u64le(const char *bytes, size_t len, int64_t offset);
 zend_string *raidkon_ufsr_wire_pack_u8(int value);
 zend_string *raidkon_ufsr_wire_pack_u16le(int value);
 zend_string *raidkon_ufsr_wire_pack_u32le(int value);
@@ -223,12 +223,12 @@ int raidkon_ufsr_wire_u_le(const char *bytes, size_t len, int offset, int bits);
 
 /* image */
 raidkon_ufsr_image_object *raidkon_ufsr_image_from_zval(zval *zv);
-zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int offset, int length);
-bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len);
-bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int offset, const char *bytes, size_t len);
-int raidkon_ufsr_image_size(raidkon_ufsr_image_object *img);
-int raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img);
-bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int size);
+zend_string *raidkon_ufsr_image_read(raidkon_ufsr_image_object *img, int64_t offset, int64_t length);
+bool raidkon_ufsr_image_write(raidkon_ufsr_image_object *img, int64_t offset, const char *bytes, size_t len);
+bool raidkon_ufsr_image_write_persistent(raidkon_ufsr_image_object *img, int64_t offset, const char *bytes, size_t len);
+int64_t raidkon_ufsr_image_size(raidkon_ufsr_image_object *img);
+int64_t raidkon_ufsr_image_refresh_size(raidkon_ufsr_image_object *img);
+bool raidkon_ufsr_image_truncate(raidkon_ufsr_image_object *img, int64_t size);
 void raidkon_ufsr_image_sync(raidkon_ufsr_image_object *img);
 bool raidkon_ufsr_image_flock(raidkon_ufsr_image_object *img, int operation);
 php_stream *raidkon_ufsr_open_host_file(const char *path, const char *mode);

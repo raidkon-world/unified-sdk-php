@@ -6,7 +6,7 @@
 #include "Zend/zend_exceptions.h"
 #include <string.h>
 
-uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int offset)
+uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int64_t offset)
 {
 	if (offset < 0 || (size_t) offset >= len) {
 		return 0;
@@ -15,7 +15,7 @@ uint8_t raidkon_ufsr_wire_u8(const char *bytes, size_t len, int offset)
 	return (uint8_t) ((unsigned char) bytes[offset]);
 }
 
-uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int offset)
+uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int64_t offset)
 {
 	if (offset < 0 || (size_t) offset + 2 > len) {
 		return 0;
@@ -25,7 +25,7 @@ uint16_t raidkon_ufsr_wire_u16le(const char *bytes, size_t len, int offset)
 		| ((uint16_t) (unsigned char) bytes[offset + 1] << 8);
 }
 
-uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int offset)
+uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int64_t offset)
 {
 	if (offset < 0 || (size_t) offset + 4 > len) {
 		return 0;
@@ -37,7 +37,7 @@ uint32_t raidkon_ufsr_wire_u32le(const char *bytes, size_t len, int offset)
 		| ((uint32_t) (unsigned char) bytes[offset + 3] << 24);
 }
 
-uint64_t raidkon_ufsr_wire_u64le(const char *bytes, size_t len, int offset)
+uint64_t raidkon_ufsr_wire_u64le(const char *bytes, size_t len, int64_t offset)
 {
 	if (offset < 0 || (size_t) offset + 8 > len) {
 		return 0;

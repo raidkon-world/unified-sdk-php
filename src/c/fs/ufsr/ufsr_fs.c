@@ -1616,7 +1616,7 @@ PHP_METHOD(raidkon_ufsr_fs, open)
 	if (have_entry) {
 		stream->size = (int) entry.size;
 		stream->native_content_offset = entry.content_offset;
-		stream->native_logical_size = (int) entry.size;
+		stream->native_logical_size = (int64_t) entry.size;
 		if (strchr(ZSTR_VAL(mode), 'w') && !strchr(ZSTR_VAL(mode), 'a')) {
 			stream->size = 0;
 			stream->write_buffer = ZSTR_EMPTY_ALLOC();

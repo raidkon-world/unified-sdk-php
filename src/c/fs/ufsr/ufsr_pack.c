@@ -1026,7 +1026,7 @@ bool raidkon_ufsr_image_packer_pack(
 					zend_string_release(parts[4]);
 					smart_str_0(&rec);
 				}
-				raidkon_ufsr_image_write(img, (int) record_offsets[b], ZSTR_VAL(rec.s), ZSTR_LEN(rec.s));
+				raidkon_ufsr_image_write(img, (int64_t) record_offsets[b], ZSTR_VAL(rec.s), ZSTR_LEN(rec.s));
 				smart_str_free(&rec);
 			}
 			raidkon_ufsr_child_record_free(&child);
@@ -1054,7 +1054,7 @@ bool raidkon_ufsr_image_packer_pack(
 	if (!raidkon_ufsr_superblock_write(img, out_superblock)) {
 		goto pack_fail;
 	}
-	if (!raidkon_ufsr_image_truncate(img, (int) cursor)) {
+	if (!raidkon_ufsr_image_truncate(img, (int64_t) cursor)) {
 		goto pack_fail;
 	}
 	raidkon_ufsr_image_sync(img);
