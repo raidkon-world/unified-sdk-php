@@ -1302,7 +1302,22 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 		if (raidkon_unified_stream_is_native_backed_proc_pipe(stream)) {
 			int was_blocking = 1;
 			bool embed_proc_pipe = raidkon_unified_stream_is_embed_os_proc_pipe_stream(stream);
-			time_t deadline = time(NULL) + 1;
+			/*
+			 * Окно ожидания первого чтения больше.
+			 *
+			 * Замер: подпроцесс с зашифрованным телом отвечает, но ответ
+			 * доезжает до pipe позже секунды. Читатель, у которого окно
+			 * ровно 1 с, возвращал 0 байт, а php_stream_copy_to_mem
+			 * (основа stream_get_contents) трактует 0 как конец потока —
+			 * родитель получал пустой stdout при живом ребёнке. Повторное
+			 * чтение через 200 мс данные находило (3 случая из 20),
+			 * то есть данные не терялись, а приходили позже.
+			 *
+			 * Догоняющие чтения остаются с окном 1 с: поток уже отдал всё,
+			 * что должен, и ждать на каждом EOF незачем.
+			 */
+			time_t wait_secs = (embed_proc_pipe && stream->position == 0) ? 2 : 1;
+			time_t deadline = time(NULL) + wait_secs;
 
 			php_stream_set_option(native, PHP_STREAM_OPTION_BLOCKING, 0, &was_blocking);
 			raidkon_unified_stream_ops_maybe_pump_embed_proc_pipes_on_read(stream);
