@@ -506,7 +506,12 @@ static zend_object *raidkon_exec_registry_parse_command(zend_object *part)
 
 	ZVAL_COPY(&ctor_args[0], raw_zv);
 
-	return raidkon_exec_create_object(php_command_ce, 1, ctor_args);
+	{
+		zend_object *created = raidkon_exec_create_object(php_command_ce, 1, ctor_args);
+
+		zval_ptr_dtor(&ctor_args[0]);
+		return created;
+	}
 }
 
 zend_object *raidkon_exec_create_php_command_from_raw(zend_string *raw)
@@ -1916,6 +1921,16 @@ PHP_METHOD(ParseCommandRegistry, parse)
 
 	parsed = raidkon_exec_registry_parse_part(Z_OBJ_P(part));
 	if (!parsed || EG(exception)) {
+		ZVAL_COPY(return_value, part);
+		return;
+	}
+	/* registry_parse_part возвращает тот же объект, когда команда не php
+	 * (echo, git, sh…). ZVAL_OBJ взял бы владение без addref, а вызывающий
+	 * (CommandTree::parse) ниже делает dtor на свой zval — объект освобождался
+	 * бы, оставаясь в return_value. Отсюда zend_mm_heap corrupted на первом
+	 * же чтении свойства. Для php-команды создаётся новый объект, поэтому
+	 * там ветка ниже и работала. */
+	if (parsed == Z_OBJ_P(part)) {
 		ZVAL_COPY(return_value, part);
 		return;
 	}

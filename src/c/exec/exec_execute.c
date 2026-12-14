@@ -1027,7 +1027,11 @@ static zend_object *raidkon_exec_compile_spec(zend_string *raw, zval *direct_arg
 	if (direct_tree) {
 		ZVAL_OBJ(&tree, direct_tree);
 	} else {
-		ZVAL_STR(&parse_args[0], raw);
+		/* ZVAL_STR не берёт владение: refcount у raw принадлежит вызывающему.
+		 * С голым ZVAL_STR следующий zval_ptr_dtor освобождал raw, а ниже он
+		 * ещё нужен (requiresNativeShell и spec_args) — use-after-free,
+		 * в fromString поверх этого double free и zend_mm_heap corrupted. */
+		ZVAL_STR_COPY(&parse_args[0], raw);
 		raidkon_exec_call_static(raidkon_unified_exec_command_tree_ce, "parse", parse_args, 1, &tree);
 		zval_ptr_dtor(&parse_args[0]);
 		if (EG(exception)) {
@@ -1040,8 +1044,9 @@ static zend_object *raidkon_exec_compile_spec(zend_string *raw, zval *direct_arg
 	{
 		zval requires_args[1], requires_ret, build_ret;
 
-		ZVAL_STR(&requires_args[0], raw);
+		ZVAL_STR_COPY(&requires_args[0], raw);
 	raidkon_exec_call_static(raidkon_unified_exec_parser_command_parser_ce, "requiresNativeShell", requires_args, 1, &requires_ret);
+	zval_ptr_dtor(&requires_args[0]);
 	if (EG(exception)) {
 		zval_ptr_dtor(&tree);
 		return NULL;
