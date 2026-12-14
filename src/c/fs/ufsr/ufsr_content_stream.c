@@ -75,6 +75,137 @@ static bool raidkon_ufsr_mode_truncates(zend_string *mode)
 	return strstr(ZSTR_VAL(mode), "w") != NULL && strstr(ZSTR_VAL(mode), "a") == NULL;
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_readOnly, 0, 4, raidkon\\unified\\fs\\provider\\ufsr\\ContentStream, 0)
+	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
+	ZEND_ARG_CALLABLE_INFO(0, readRange, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, uri, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_readWrite, 0, 5, raidkon\\unified\\fs\\provider\\ufsr\\ContentStream, 0)
+	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
+	ZEND_ARG_CALLABLE_INFO(0, readRange, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, uri, IS_STRING, 0)
+	ZEND_ARG_CALLABLE_INFO(0, persist, 0)
+	ZEND_ARG_CALLABLE_INFO(0, persistAppend, 1)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_of, 0, 3, raidkon\\unified\\fs\\provider\\ufsr\\ContentStream, 0)
+	ZEND_ARG_TYPE_INFO(0, initial, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, uri, IS_STRING, 0)
+	ZEND_ARG_CALLABLE_INFO(0, persist, 1)
+ZEND_END_ARG_INFO()
+
+/* raidkon_ufsr_cs_new_object заводит объект потока и раскладывает общие поля.
+ *
+ * Фабрики ниже — не удобство ради удобства: EmbedFs::open() вызывает именно
+ * ContentStream::readOnly/readWrite/of. Пока их не было в C-классе, любой
+ * перехваченный fopen приходил в «Call to undefined method», и запись в дерево
+ * проекта была невозможна. */
+static raidkon_ufsr_content_stream_object *raidkon_ufsr_cs_new_object(
+	zval *return_value,
+	zend_long size,
+	zend_string *mode,
+	zend_string *uri
+)
+{
+	zend_object *obj;
+
+	object_init_ex(return_value, raidkon_ufsr_content_stream_ce);
+	obj = Z_OBJ_P(return_value);
+
+	{
+		raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(obj);
+
+		s->size = (int) size;
+		s->mode = zend_string_copy(mode);
+		s->uri = zend_string_copy(uri);
+		s->closed = 0;
+		s->native_io = 0;
+		s->chunk_size = 8192;
+
+		return s;
+	}
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, readOnly)
+{
+	zend_long size;
+	zval *read_range;
+	zend_string *mode, *uri;
+	raidkon_ufsr_content_stream_object *s;
+
+	ZEND_PARSE_PARAMETERS_START(4, 4)
+		Z_PARAM_LONG(size)
+		Z_PARAM_ZVAL(read_range)
+		Z_PARAM_STR(mode)
+		Z_PARAM_STR(uri)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s = raidkon_ufsr_cs_new_object(return_value, size, mode, uri);
+	ZVAL_COPY(&s->read_range, read_range);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, readWrite)
+{
+	zend_long size;
+	zval *read_range, *persist, *persist_append = NULL;
+	zend_string *mode, *uri;
+	raidkon_ufsr_content_stream_object *s;
+
+	ZEND_PARSE_PARAMETERS_START(5, 6)
+		Z_PARAM_LONG(size)
+		Z_PARAM_ZVAL(read_range)
+		Z_PARAM_STR(mode)
+		Z_PARAM_STR(uri)
+		Z_PARAM_ZVAL(persist)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL(persist_append)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s = raidkon_ufsr_cs_new_object(return_value, size, mode, uri);
+	ZVAL_COPY(&s->read_range, read_range);
+	ZVAL_COPY(&s->persist, persist);
+	if (persist_append) {
+		ZVAL_COPY(&s->persist_append, persist_append);
+	}
+
+	/* Содержимое НЕ поднимаем здесь: readRange — это PHP-замыкание, которое
+	 * само ходит через host-мост, а вложенный вызов из конструктора рвёт
+	 * кучу (проверено: zend_mm_heap corrupted на первом же append).
+	 * Для 'a' дописывание делает persistAppend на Go-стороне, ему текущее
+	 * содержимое знать не нужно. */
+	if (strchr(ZSTR_VAL(mode), 'a') != NULL) {
+		s->position = s->size;
+	}
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, of)
+{
+	zend_string *initial, *mode, *uri;
+	zval *persist = NULL;
+	raidkon_ufsr_content_stream_object *s;
+
+	ZEND_PARSE_PARAMETERS_START(3, 4)
+		Z_PARAM_STR(initial)
+		Z_PARAM_STR(mode)
+		Z_PARAM_STR(uri)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL(persist)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s = raidkon_ufsr_cs_new_object(return_value, (zend_long) ZSTR_LEN(initial), mode, uri);
+	s->write_buffer = zend_string_copy(initial);
+	s->size = (int) ZSTR_LEN(initial);
+	if (persist) {
+		ZVAL_COPY(&s->persist, persist);
+	}
+	/* 'a' открывается на конце файла, остальные режимы — с начала. */
+	s->position = strchr(ZSTR_VAL(mode), 'a') != NULL ? (int) ZSTR_LEN(initial) : 0;
+}
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_isReadOnlyMode, 0, 1, _IS_BOOL, 0)
 	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -162,6 +293,7 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 	if (s->closed) {
 		RETURN_LONG(0);
 	}
+
 	if (Z_TYPE(s->persist) == IS_UNDEF) {
 		RETURN_LONG(0);
 	}
@@ -304,6 +436,9 @@ PHP_METHOD(raidkon_ufsr_content_stream, flush)
 }
 
 static const zend_function_entry raidkon_ufsr_content_stream_methods[] = {
+	ZEND_ME(raidkon_ufsr_content_stream, readOnly, arginfo_raidkon_ufsr_cs_readOnly, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	ZEND_ME(raidkon_ufsr_content_stream, readWrite, arginfo_raidkon_ufsr_cs_readWrite, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	ZEND_ME(raidkon_ufsr_content_stream, of, arginfo_raidkon_ufsr_cs_of, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, isReadOnlyMode, arginfo_raidkon_ufsr_cs_isReadOnlyMode, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, modeTruncatesOnOpen, arginfo_raidkon_ufsr_cs_modeTruncatesOnOpen, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, read, arginfo_raidkon_ufsr_cs_read, ZEND_ACC_PUBLIC)
