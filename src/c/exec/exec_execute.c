@@ -238,15 +238,22 @@ static void raidkon_exec_wait_process(zend_object *process, zend_long timeout)
 
 		if (raidkon_exec_now_seconds() >= deadline) {
 			zval sig;
+			zend_function *kill_fn = zend_hash_str_find_ptr(
+				&process->ce->function_table, "kill", sizeof("kill") - 1
+			);
+			zend_function *close_fn = zend_hash_str_find_ptr(
+				&process->ce->function_table, "close", sizeof("close") - 1
+			);
+
 			ZVAL_LONG(&sig, 15);
-			zend_call_known_function(
-				zend_hash_str_find_ptr(&process->ce->function_table, "kill", sizeof("kill") - 1),
-				process, process->ce, NULL, 1, &sig, NULL
-			);
-			zend_call_known_function(
-				zend_hash_str_find_ptr(&process->ce->function_table, "close", sizeof("close") - 1),
-				process, process->ce, NULL, 0, NULL, NULL
-			);
+			/* Без проверки zend_call_known_function(NULL, …) — вызов через
+			 * нулевой указатель (SIGSEGV addr=0x0 при USE_ZEND_ALLOC=0). */
+			if (kill_fn) {
+				zend_call_known_function(kill_fn, process, process->ce, NULL, 1, &sig, NULL);
+			}
+			if (close_fn) {
+				zend_call_known_function(close_fn, process, process->ce, NULL, 0, NULL, NULL);
+			}
 			raidkon_exec_throw(RAIDKON_EXEC_TIMEOUT_EXCEPTION, "process timed out");
 			return;
 		}

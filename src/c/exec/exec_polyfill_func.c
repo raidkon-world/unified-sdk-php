@@ -2852,14 +2852,30 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_to_resource)
 		&& instanceof_function(Z_OBJCE_P(res), raidkon_exec_execute_response_iface_ce)
 	) {
 		zval has_ctrl, process_ret;
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&Z_OBJCE_P(res)->function_table, "hasProcessControl", sizeof("hasProcessControl") - 1),
-			Z_OBJ_P(res), Z_OBJCE_P(res), &has_ctrl, 0, NULL, NULL
+		zend_function *has_ctrl_fn = zend_hash_str_find_ptr(
+			&Z_OBJCE_P(res)->function_table, "hasProcessControl", sizeof("hasProcessControl") - 1
 		);
-		zend_call_known_function(
-			zend_hash_str_find_ptr(&Z_OBJCE_P(res)->function_table, "getProcess", sizeof("getProcess") - 1),
-			Z_OBJ_P(res), Z_OBJCE_P(res), &process_ret, 0, NULL, NULL
+		zend_function *get_process_fn = zend_hash_str_find_ptr(
+			&Z_OBJCE_P(res)->function_table, "getProcess", sizeof("getProcess") - 1
 		);
+
+		/* Интерфейс регистрируется из C и не гарантирует наличие метода у
+		 * каждого наследника. zend_call_known_function(NULL, …) — это вызов
+		 * через нулевой указатель: с USE_ZEND_ALLOC=0 он даёт SIGSEGV addr=0x0.
+		 * Плюс приёмники надо определить до вызова: при пропуске (или
+		 * исключении) их dtor ниже освобождал бы мусор со стека. */
+		if (has_ctrl_fn) {
+			ZVAL_UNDEF(&has_ctrl);
+			zend_call_known_function(has_ctrl_fn, Z_OBJ_P(res), Z_OBJCE_P(res), &has_ctrl, 0, NULL, NULL);
+		} else {
+			ZVAL_FALSE(&has_ctrl);
+		}
+		if (get_process_fn) {
+			ZVAL_UNDEF(&process_ret);
+			zend_call_known_function(get_process_fn, Z_OBJ_P(res), Z_OBJCE_P(res), &process_ret, 0, NULL, NULL);
+		} else {
+			ZVAL_UNDEF(&process_ret);
+		}
 		if (Z_TYPE(has_ctrl) != IS_TRUE || Z_TYPE(process_ret) != IS_OBJECT) {
 			if (pipes) {
 				zval_ptr_dtor(pipes);
