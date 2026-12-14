@@ -298,7 +298,11 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		RETURN_LONG(0);
 	}
 	if (!s->write_buffer) {
-		s->write_buffer = ZSTR_EMPTY_ALLOC();
+		/* ZSTR_EMPTY_ALLOC() — интернированная строка: её нельзя освобождать
+		 * ниже через zend_string_release, иначе куча ломается. Именно это
+		 * роняло fopen('ab')/fopen('cb'): у них буфер пуст при открытии,
+		 * а write() затем отпускал интернированную пустую строку. */
+		s->write_buffer = zend_string_init("", 0, 0);
 	}
 	{
 		smart_str buf = {0};
@@ -317,7 +321,7 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		if (s->write_buffer) {
 			zend_string_release(s->write_buffer);
 		}
-		s->write_buffer = buf.s ? buf.s : ZSTR_EMPTY_ALLOC();
+		s->write_buffer = buf.s ? buf.s : zend_string_init("", 0, 0);
 		s->size = (int) ZSTR_LEN(s->write_buffer);
 		s->position += (int) ZSTR_LEN(data);
 	}
@@ -325,12 +329,17 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		zval arg, ret;
 
 		ZVAL_STR_COPY(&arg, s->write_buffer);
-		call_user_function(CG(function_table), &s->persist, NULL, &ret, 1, &arg);
-		zval_ptr_dtor(&arg);
-		if (Z_TYPE(ret) == IS_FALSE) {
-			zval_ptr_dtor(&ret);
+		ZVAL_UNDEF(&ret);
+		if (call_user_function(CG(function_table), &s->persist, NULL, &ret, 1, &arg) != SUCCESS
+			|| Z_TYPE(ret) == IS_FALSE
+		) {
+			zval_ptr_dtor(&arg);
+			if (Z_TYPE(ret) != IS_UNDEF) {
+				zval_ptr_dtor(&ret);
+			}
 			RETURN_LONG(0);
 		}
+		zval_ptr_dtor(&arg);
 		zval_ptr_dtor(&ret);
 	}
 	RETURN_LONG((zend_long) ZSTR_LEN(data));
