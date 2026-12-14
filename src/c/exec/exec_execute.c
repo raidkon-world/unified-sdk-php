@@ -1145,6 +1145,10 @@ PHP_METHOD(ExecuteSpecCompiler, fromArgv)
 	raidkon_exec_rewrite_mount_spec_argv(&argv_work);
 
 	ZVAL_COPY(&build_args[0], &argv_work);
+	/* build_ret должен быть определён до вызова: при FAILURE
+	 * raidkon_exec_call_static не пишет return_value, а следующий
+	 * Z_TYPE(build_ret) читал бы мусор со стека. */
+	ZVAL_UNDEF(&build_ret);
 	raidkon_exec_call_static(raidkon_unified_exec_parser_command_parser_ce, "buildArgv", build_args, 1, &build_ret);
 	zval_ptr_dtor(&build_args[0]);
 	if (EG(exception) || Z_TYPE(build_ret) != IS_STRING) {
