@@ -401,7 +401,10 @@ static zend_object *raidkon_exec_dispatch(zend_object *spec, zend_object *option
 		(void) capture_stderr;
 
 		if (stdout_print && !capture_stdout) {
-			ZVAL_STR(&native_args[0], shell);
+			/* ZVAL_STR забрал бы владение, и zval_ptr_dtor ниже освободил бы
+			 * строку — а shell ещё освобождается в конце ветки. С COPY
+			 * владельцем остаётся сам shell, как и задумано ниже. */
+			ZVAL_STR_COPY(&native_args[0], shell);
 			ZVAL_LONG(&native_args[1], 0);
 			raidkon_unified_exec_native_call("passthru", native_args, 2, &native_ret);
 			if (Z_TYPE(native_args[1]) == IS_LONG) {
@@ -414,7 +417,7 @@ static zend_object *raidkon_exec_dispatch(zend_object *spec, zend_object *option
 
 		if (capture_stdout || capture_stderr) {
 			if (stdout_print) {
-				ZVAL_STR(&native_args[0], shell);
+				ZVAL_STR_COPY(&native_args[0], shell);
 				ZVAL_LONG(&native_args[1], 0);
 				raidkon_unified_exec_native_call("passthru", native_args, 2, &native_ret);
 				if (Z_TYPE(native_args[1]) == IS_LONG) {
@@ -426,7 +429,7 @@ static zend_object *raidkon_exec_dispatch(zend_object *spec, zend_object *option
 
 				array_init(&lines);
 				ZVAL_LONG(&result_code, 0);
-				ZVAL_STR(&native_args[0], shell);
+				ZVAL_STR_COPY(&native_args[0], shell);
 				ZVAL_COPY(&native_args[1], &lines);
 				ZVAL_MAKE_REF(&native_args[1]);
 				ZVAL_COPY(&native_args[2], &result_code);
