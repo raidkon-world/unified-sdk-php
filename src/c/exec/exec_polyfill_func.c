@@ -2054,15 +2054,33 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_exec)
 		uint32_t num_args = 1;
 
 		ZVAL_COPY(&native_args[0], command);
+		/* Аргументы exec() объявлены byref (ZEND_ARG_INFO(1, …)), поэтому от
+		 * вызывающего приходит IS_REFERENCE. Передавать её надо КАК ЕСТЬ:
+		 * ZVAL_NEW_REF создавал новую reference вокруг значения, нативный exec
+		 * писал в неё, а переменная вызывающего оставалась NULL. Из-за этого
+		 * `if ($result != 0) markTestSkipped(...)` не срабатывал (NULL != 0 —
+		 * false), и тесты с проверкой внешних утилит падали вместо skip. */
 		if (output) {
-			ZVAL_NEW_REF(&native_args[1], raidkon_exec_byref_out_param(output));
+			if (Z_TYPE_P(output) == IS_REFERENCE) {
+				ZVAL_COPY(&native_args[1], output);
+			} else {
+				ZVAL_NEW_REF(&native_args[1], raidkon_exec_byref_out_param(output));
+			}
 			num_args = 2;
 			if (result_code) {
-				ZVAL_NEW_REF(&native_args[2], raidkon_exec_byref_out_param(result_code));
+				if (Z_TYPE_P(result_code) == IS_REFERENCE) {
+					ZVAL_COPY(&native_args[2], result_code);
+				} else {
+					ZVAL_NEW_REF(&native_args[2], raidkon_exec_byref_out_param(result_code));
+				}
 				num_args = 3;
 			}
 		} else if (result_code) {
-			ZVAL_NEW_REF(&native_args[1], raidkon_exec_byref_out_param(result_code));
+			if (Z_TYPE_P(result_code) == IS_REFERENCE) {
+				ZVAL_COPY(&native_args[1], result_code);
+			} else {
+				ZVAL_NEW_REF(&native_args[1], raidkon_exec_byref_out_param(result_code));
+			}
 			num_args = 2;
 		}
 
@@ -2102,6 +2120,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_exec)
 
 	if (output) {
 		zval explode_fn, explode_args[2], lines;
+		zval *out_slot = raidkon_exec_byref_out_param(output);
 		ZVAL_STRING(&explode_fn, "explode");
 		ZVAL_STRING(&explode_args[0], "\n");
 		ZVAL_STR_COPY(&explode_args[1], stdout_s);
@@ -2109,12 +2128,20 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_exec)
 		zval_ptr_dtor(&explode_fn);
 		zval_ptr_dtor(&explode_args[0]);
 		zval_ptr_dtor(&explode_args[1]);
-		zval_ptr_dtor(output);
-		ZVAL_COPY_VALUE(output, &lines);
+		zval_ptr_dtor(out_slot);
+		ZVAL_COPY_VALUE(out_slot, &lines);
 	}
 	if (result_code) {
-		zval_ptr_dtor(result_code);
-		ZVAL_LONG(result_code, exit_code);
+		/* Писать надо в значение reference, а не в сам zval: exec()
+		 * объявлен с ZEND_ARG_INFO(1, result_code), и передаётся сюда
+		 * IS_REFERENCE. Раньше dtor+ZVAL_LONG делались на обёртке, и
+		 * переменная вызывающего оставалась NULL. Из-за этого
+		 * `if ($result != 0) markTestSkipped(...)` в тестах не срабатывал:
+		 * NULL != 0 — это false, и вместо skip шло падение
+		 * (Monolog\Processor\MercurialProcessorTest). */
+		zval *rc_slot = raidkon_exec_byref_out_param(result_code);
+		zval_ptr_dtor(rc_slot);
+		ZVAL_LONG(rc_slot, exit_code);
 	}
 
 	if (ZSTR_LEN(stdout_s) == 0) {
