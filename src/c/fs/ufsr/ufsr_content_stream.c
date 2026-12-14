@@ -7,6 +7,7 @@
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_smart_str.h"
 #include <string.h>
+#include <unistd.h>
 
 zend_class_entry *raidkon_ufsr_content_stream_ce;
 
@@ -124,6 +125,7 @@ static raidkon_ufsr_content_stream_object *raidkon_ufsr_cs_new_object(
 		s->uri = zend_string_copy(uri);
 		s->closed = 0;
 		s->native_io = 0;
+		s->append_mode = strchr(ZSTR_VAL(mode), 'a') != NULL;
 		s->chunk_size = 8192;
 
 		return s;
@@ -268,7 +270,11 @@ PHP_METHOD(raidkon_ufsr_content_stream, read)
 	}
 	ZVAL_LONG(&args[0], s->position);
 	ZVAL_LONG(&args[1], length);
-	call_user_function(CG(function_table), &s->read_range, NULL, &ret, 2, args);
+	ZVAL_UNDEF(&ret);
+	/* Closure передаётся в слот function_name (object и scope — NULL).
+	 * Раньше замыкание уходило в слот object, PHP разыменовывал не тот
+	 * указатель, и это давало SIGSEGV addr=0x8. */
+	call_user_function(NULL, NULL, &s->read_range, &ret, 2, args);
 	if (Z_TYPE(ret) == IS_STRING) {
 		s->position += (int) ZSTR_LEN(Z_STR(ret));
 		RETURN_STR(Z_STR(ret));
@@ -285,6 +291,7 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 {
 	zend_string *data;
 	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STR(data)
@@ -303,6 +310,50 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		 * роняло fopen('ab')/fopen('cb'): у них буфер пуст при открытии,
 		 * а write() затем отпускал интернированную пустую строку. */
 		s->write_buffer = zend_string_init("", 0, 0);
+	}
+
+	/* 'a' дописывает, а не перезаписывает. У открытого на дозапись файла
+	 * буфер пуст, поэтому общий путь ниже записал бы только новые байты и
+	 * потерял прежнее содержимое: RotatingFileHandlerTest::testReuseCurrentFile
+	 * ждёт 'foo' + 'test', а получал 'test'. persist_append шлёт
+	 * fs.putContent с append=true, и UFSR приклеивает байты к файлу. */
+	if (s->append_mode && Z_TYPE(s->persist_append) != IS_UNDEF) {
+		zval arg, ret;
+
+		{
+			char dbg[200];
+			int dl = snprintf(dbg, sizeof(dbg), "A1 append path bytes=%zu pos=%d size=%d\n",
+				ZSTR_LEN(data), s->position, s->size);
+			if (dl > 0) {
+				(void) write(2, dbg, (size_t) dl);
+			}
+		}
+		ZVAL_STR_COPY(&arg, data);
+		ZVAL_UNDEF(&ret);
+		if (call_user_function(NULL, NULL, &s->persist_append, &ret, 1, &arg) != SUCCESS
+			|| Z_TYPE(ret) == IS_FALSE
+		) {
+			{
+				const char m[] = "A2 append FAILED\n";
+				(void) write(2, m, sizeof(m) - 1);
+			}
+			zval_ptr_dtor(&arg);
+			if (Z_TYPE(ret) != IS_UNDEF) {
+				zval_ptr_dtor(&ret);
+			}
+			RETURN_LONG(0);
+		}
+		{
+			const char m[] = "A3 append OK\n";
+			(void) write(2, m, sizeof(m) - 1);
+		}
+		zval_ptr_dtor(&arg);
+		zval_ptr_dtor(&ret);
+
+		s->position += (int) ZSTR_LEN(data);
+		s->size = s->position;
+
+		RETURN_LONG((zend_long) ZSTR_LEN(data));
 	}
 	{
 		smart_str buf = {0};

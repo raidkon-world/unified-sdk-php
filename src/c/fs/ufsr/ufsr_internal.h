@@ -187,6 +187,7 @@ typedef struct {
 	zend_string *backing_cache;
 	bool closed;
 	bool native_io;
+	bool append_mode;    /* режим 'a': писать через persist_append */
 	zval owner_fs;
 	zend_string *owner_path;
 	uint64_t native_content_offset;
