@@ -1767,6 +1767,19 @@ void raidkon_unified_exec_execute_minit(void)
 		"raidkon\\unified\\exec\\Execute",
 		raidkon_exec_execute_methods
 	);
+
+	/* Свойства объявляются явно. Без этого zend_update_property создавал
+	 * dynamic property, и PHP 8.4 на каждое такое присваивание выдавал
+	 * deprecation «Creation of dynamic property …». В прогоне monolog это
+	 * давало 48 лишних deprecation из 53, а тест, перехватывающий error
+	 * handler, получал их как записи в лог
+	 * (ErrorHandlerTest::testHandleError: «2 записи вместо 1»). */
+	if (raidkon_unified_exec_execute_ce) {
+		zend_declare_property_null(raidkon_unified_exec_execute_ce, "spec", sizeof("spec") - 1, ZEND_ACC_PUBLIC);
+		zend_declare_property_null(raidkon_unified_exec_execute_ce, "option", sizeof("option") - 1, ZEND_ACC_PUBLIC);
+		zend_declare_property_null(raidkon_unified_exec_execute_ce, "process", sizeof("process") - 1, ZEND_ACC_PUBLIC);
+		zend_declare_property_null(raidkon_unified_exec_execute_ce, "lastResponse", sizeof("lastResponse") - 1, ZEND_ACC_PUBLIC);
+	}
 }
 
 void raidkon_unified_exec_execute_rshutdown(void)
