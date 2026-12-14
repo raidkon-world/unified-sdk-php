@@ -1408,9 +1408,21 @@ PHP_METHOD(Execute, run)
 		ZVAL_OBJ(&of_args[0], spec);
 		ZVAL_NULL(&of_args[1]);
 	}
+	/* execute_ret определяем до вызова: при FAILURE callee его не пишет, а
+	 * ниже Z_OBJCE(execute_ret) разыменовывал бы мусор со стека. */
+	ZVAL_UNDEF(&execute_ret);
 	raidkon_exec_call_static(raidkon_unified_exec_execute_ce, "of", of_args, option ? 2 : 1, &execute_ret);
 	if (EG(exception)) {
+		if (Z_TYPE(execute_ret) != IS_UNDEF) {
+			zval_ptr_dtor(&execute_ret);
+		}
 		RETURN_THROWS();
+	}
+	if (Z_TYPE(execute_ret) != IS_OBJECT) {
+		if (Z_TYPE(execute_ret) != IS_UNDEF) {
+			zval_ptr_dtor(&execute_ret);
+		}
+		RETURN_NULL();
 	}
 	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
 		fprintf(stderr, "[embed] Execute::run of ok type=%d\n", (int) Z_TYPE(execute_ret));

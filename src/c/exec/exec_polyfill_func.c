@@ -1868,11 +1868,19 @@ static zend_object *raidkon_exec_spec_from_string(zend_string *command)
 	}
 
 	ZVAL_STR(&args[0], command);
+	ZVAL_UNDEF(&ret);
 	if (raidkon_exec_call_static(raidkon_unified_exec_spec_compiler_ce, "fromString", args, 1, &ret) != SUCCESS
 		|| Z_TYPE(ret) != IS_OBJECT
 	) {
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
 		return NULL;
 	}
+
+	/* ret владеет объектом; без addref возвращённый указатель висел бы на
+	 * zval, который умирает на выходе из функции. */
+	GC_ADDREF(Z_OBJ(ret));
 
 	return Z_OBJ(ret);
 }
@@ -1921,11 +1929,21 @@ static zend_object *raidkon_exec_run_spec(zend_object *spec, zend_object *option
 
 	ZVAL_OBJ(&args[0], spec);
 	ZVAL_OBJ(&args[1], option);
+	/* ret определяем до вызова: при FAILURE callee его не пишет, а следующая
+	 * проверка читала бы мусор со стека. */
+	ZVAL_UNDEF(&ret);
 	if (raidkon_exec_call_static(raidkon_unified_exec_execute_ce, "run", args, 2, &ret) != SUCCESS
 		|| Z_TYPE(ret) != IS_OBJECT
 	) {
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
 		return NULL;
 	}
+
+	/* ret — владелец объекта; без addref возвращённый указатель висел бы
+	 * на zval, который умирает на выходе из функции. */
+	GC_ADDREF(Z_OBJ(ret));
 
 	return Z_OBJ(ret);
 }
@@ -1933,24 +1951,49 @@ static zend_object *raidkon_exec_run_spec(zend_object *spec, zend_object *option
 static zend_string *raidkon_exec_response_stdout(zend_object *response)
 {
 	zval ret;
-	zend_call_known_function(
-		zend_hash_str_find_ptr(&response->ce->function_table, "getStdout", sizeof("getStdout") - 1),
-		response, response->ce, &ret, 0, NULL, NULL
+	zend_function *fn = zend_hash_str_find_ptr(
+		&response->ce->function_table, "getStdout", sizeof("getStdout") - 1
 	);
-	if (Z_TYPE(ret) != IS_STRING) {
+
+	if (!fn) {
 		return ZSTR_EMPTY_ALLOC();
 	}
-	return zend_string_copy(Z_STR(ret));
+	ZVAL_UNDEF(&ret);
+	zend_call_known_function(fn, response, response->ce, &ret, 0, NULL, NULL);
+	if (Z_TYPE(ret) != IS_STRING) {
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
+		return ZSTR_EMPTY_ALLOC();
+	}
+	{
+		zend_string *out = zend_string_copy(Z_STR(ret));
+
+		zval_ptr_dtor(&ret);
+		return out;
+	}
 }
 
 static zend_long raidkon_exec_response_exit_code(zend_object *response)
 {
 	zval ret;
-	zend_call_known_function(
-		zend_hash_str_find_ptr(&response->ce->function_table, "getExitCode", sizeof("getExitCode") - 1),
-		response, response->ce, &ret, 0, NULL, NULL
+	zend_function *fn = zend_hash_str_find_ptr(
+		&response->ce->function_table, "getExitCode", sizeof("getExitCode") - 1
 	);
-	return Z_TYPE(ret) == IS_LONG ? Z_LVAL(ret) : -1;
+	zend_long code = -1;
+
+	if (!fn) {
+		return -1;
+	}
+	ZVAL_UNDEF(&ret);
+	zend_call_known_function(fn, response, response->ce, &ret, 0, NULL, NULL);
+	if (Z_TYPE(ret) == IS_LONG) {
+		code = Z_LVAL(ret);
+	}
+	if (Z_TYPE(ret) != IS_UNDEF) {
+		zval_ptr_dtor(&ret);
+	}
+	return code;
 }
 
 static bool raidkon_exec_shell_should_passthrough_native(zend_string *cmd)
@@ -2420,15 +2463,21 @@ static zend_object *raidkon_exec_parse_proc_open_command(zval *command)
 {
 	zval args[1], ret;
 
+	ZVAL_UNDEF(&ret);
 	if (Z_TYPE_P(command) == IS_ARRAY) {
 		ZVAL_COPY(&args[0], command);
 		if (raidkon_exec_call_static(raidkon_unified_exec_spec_compiler_ce, "fromArgv", args, 1, &ret) != SUCCESS
 			|| Z_TYPE(ret) != IS_OBJECT
 		) {
 			zval_ptr_dtor(&args[0]);
+			if (Z_TYPE(ret) != IS_UNDEF) {
+				zval_ptr_dtor(&ret);
+			}
 			return NULL;
 		}
 		zval_ptr_dtor(&args[0]);
+		GC_ADDREF(Z_OBJ(ret));
+
 		return Z_OBJ(ret);
 	}
 
@@ -2441,9 +2490,14 @@ static zend_object *raidkon_exec_parse_proc_open_command(zval *command)
 		|| Z_TYPE(ret) != IS_OBJECT
 	) {
 		zval_ptr_dtor(&args[0]);
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
 		return NULL;
 	}
 	zval_ptr_dtor(&args[0]);
+	GC_ADDREF(Z_OBJ(ret));
+
 	return Z_OBJ(ret);
 }
 
@@ -3215,12 +3269,29 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_proc_open)
 		}
 		if (command_argv) {
 			if (!rewritten && raidkon_exec_embed_host_blocks_unrewritten_native(&command_copy)) {
-				if (!spec && Z_TYPE_P(command) == IS_STRING) {
-					spec = raidkon_exec_parse_proc_open_command(command);
+				/* spec нужен до освобождения command_copy: ниже он строится из
+				 * него, а после dtor это была бы работа с освобождённой памятью. */
+				if (!spec) {
+					spec = Z_TYPE_P(command) == IS_STRING
+						? raidkon_exec_parse_proc_open_command(command)
+						: raidkon_exec_spec_from_argv(&command_copy);
 				}
 				zval_ptr_dtor(&command_copy);
 				zval_ptr_dtor(&argv_from_string);
 				command_argv = NULL;
+				/* command_copy освобождён выше, поэтому ниже его трогать нельзя:
+				 * следующий блок проверяет blocks_unrewritten_native(&command_copy)
+				 * и делает dtor — это было чтение освобождённой памяти и двойное
+				 * освобождение, то есть порча кучи (zend_mm_heap corrupted) на
+				 * каждом proc_open не-PHP команды. Уходим в реестр исполнения
+				 * сразу; если spec собрать не удалось — нативный fallback. */
+				if (spec) {
+					goto proc_open_execute_registry;
+				}
+				raidkon_exec_proc_open_native_fallback(
+					command, descriptor_spec, pipes, cwd, env, options, return_value
+				);
+				return;
 			} else {
 			raidkon_exec_proc_open_native_fallback(&command_copy, descriptor_spec, pipes, cwd, env, options, return_value);
 			zval_ptr_dtor(&command_copy);
@@ -3440,9 +3511,6 @@ proc_open_execute_registry:
 
 	ZVAL_OBJ_COPY(&run_args[0], spec);
 	ZVAL_OBJ_COPY(&run_args[1], option);
-	if (getenv("RCG_EMBED_PROC_DIAG") && strcmp(getenv("RCG_EMBED_PROC_DIAG"), "1") == 0) {
-		fprintf(stderr, "[embed] proc_open before Execute::run\n");
-	}
 	if (raidkon_exec_call_static(raidkon_unified_exec_execute_ce, "run", run_args, 2, &response_ret) != SUCCESS
 		|| Z_TYPE(response_ret) != IS_OBJECT
 	) {
@@ -3451,6 +3519,7 @@ proc_open_execute_registry:
 				EG(exception) ? 1 : 0, (int) Z_TYPE(response_ret));
 			if (EG(exception)) {
 				zval msg, ex;
+				ZVAL_UNDEF(&msg);
 				ZVAL_OBJ(&ex, EG(exception));
 				zend_call_known_function(
 					raidkon_exec_lookup_method(Z_OBJCE(ex), "getMessage"),
