@@ -238,6 +238,13 @@ void raidkon_exec_reset_embed_epoch_state(void)
 	static zend_class_entry *embed_executer_ce = NULL;
 	zval ret;
 
+	/* resetStreamSelectState* объявлены как void. Без ZVAL_UNDEF
+	 * zend_call_known_function получает неинициализированный zval как место
+	 * результата, а последующий zval_ptr_dtor(&ret) освобождает мусор —
+	 * zend_mm_heap corrupted. Порча происходила на каждом proc_open не-PHP
+	 * команды: begin_embed_proc_epoch → сюда. */
+	ZVAL_UNDEF(&ret);
+
 	raidkon_unified_stream_select_embed_force_reset();
 
 	if (!embed_executer_ce) {
