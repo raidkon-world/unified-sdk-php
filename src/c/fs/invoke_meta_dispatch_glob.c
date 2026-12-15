@@ -507,7 +507,48 @@ static bool raidkon_fs_invoke_glob_bracket_walk(const char *pattern, zend_long f
 	if (!path_handle) {
 		return 0;
 	}
-	raidkon_fs_path_set_recursive(path_handle, 1);
+
+	/* Рекурсивный обход нужен только тогда, когда мета-символы могут
+	 * пересекать границу каталогов: то есть когда в остатке паттерна после
+	 * каталога-основы есть ещё один «/». При FNM_PATHNAME (он включён в
+	 * raidkon_fs_invoke_glob_fnm_flags) звёздочка границу каталога не
+	 * переходит, поэтому «/dir/*» — это ровно один уровень.
+	 *
+	 * Раньше рекурсия включалась всегда, и glob от корня монтирования обходил
+	 * всё дерево образа (153 МБ в ramsey-uuid), хотя должен был отдать два
+	 * элемента корня: замер давал 1.9 с против 0.000 с у scandir того же
+	 * каталога. На этом тормозил весь STUB-BIN-SO-TEST у ramsey-uuid:
+	 * системы тестов дёргает glob от каталога сетевых адресов десятки раз,
+	 * а каждый вызов уходил в полный обход.
+	 *
+	 * Определение по остатку паттерна, а не по числу сегментов: важно не
+	 * сколько уровней в пути, а есть ли «/» ПОСЛЕ первого мета-символа. */
+	{
+		size_t dir_len = strlen(pattern);
+		const char *rest;
+		bool needs_recursive = 1;
+
+		/* dir_part уже вычислен выше в этой функции — берём его длину из
+		 * нормализованного root-префикса: он совпадает с каталогом-основой
+		 * после absolute/normalize. Проще и надёжнее — пересчитать из
+		 * паттерна тем же хелпером, что и dir_part. */
+		{
+			zend_string *dir_part2 = raidkon_fs_invoke_glob_pattern_dir_part(pattern, flags);
+
+			dir_len = ZSTR_LEN(dir_part2);
+			zend_string_release(dir_part2);
+		}
+
+		rest = pattern + dir_len;
+		while (*rest == '/') {
+			rest++;
+		}
+		if (strchr(rest, '/') == NULL) {
+			needs_recursive = 0;
+		}
+
+		raidkon_fs_path_set_recursive(path_handle, needs_recursive);
+	}
 	raidkon_fs_path_set_skip_dot_dirs(path_handle, 1);
 
 	iter = raidkon_fs_tree_iter_new(path_handle);
