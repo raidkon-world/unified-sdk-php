@@ -4,7 +4,10 @@
 
 #include "ufsr_internal.h"
 #include "../../stream/stream_interfaces.h"
+#include "../../stream/stream_enums.h"
+#include "../../spl/fs/fs.h"
 #include "Zend/zend_exceptions.h"
+#include "Zend/zend_enum.h"
 #include "Zend/zend_smart_str.h"
 #include <string.h>
 #include <unistd.h>
@@ -495,6 +498,320 @@ PHP_METHOD(raidkon_ufsr_content_stream, flush)
 {
 }
 
+/* --- Методы контракта StreamInterface -----------------------------------
+ *
+ * Раньше здесь было 15 методов из 42, которые требует интерфейс. Класс при
+ * этом объявлен реализующим StreamInterface — интерфейс в C регистрируется
+ * без списка методов, поэтому недостача не ловилась ни компилятором, ни при
+ * загрузке. Проявлялась она уже в рантайме: «Couldn't find implementation
+ * for method ...ContentStream::isBinary», и весь прогон падал с exit 255.
+ *
+ * Семантика повторяет эталон ContentStream.inc: у этого класса почти все
+ * оставшиеся методы — константы или работа с полями (position/size/mode).
+ */
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_str, 0, 0, IS_STRING, 1)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_bool, 0, 0, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_long, 0, 0, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_mixed, 0, 0, IS_MIXED, 1)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_stream_type, 0, 0, raidkon\\unified\\polyfill\\stream\\enums\\StreamType, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_stat, 0, 0, raidkon\\unified\\fs\\interfaces\\StatInfoInterface, 1)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_set_blocking, 0, 1, IS_VOID, 0)
+	ZEND_ARG_TYPE_INFO(0, blocking, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_set_read_timeout, 0, 1, IS_VOID, 0)
+	ZEND_ARG_TYPE_INFO(0, seconds, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, microseconds, IS_LONG, 0, "0")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_set_int, 0, 1, IS_VOID, 0)
+	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_lock, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_INFO(0, operation)
+ZEND_END_ARG_INFO()
+
+PHP_METHOD(raidkon_ufsr_content_stream, isBinary)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(s->mode && strchr(ZSTR_VAL(s->mode), 'b') != NULL);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isBlocking)
+{
+	RETURN_TRUE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isTimedOut)
+{
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isTty)
+{
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isLocal)
+{
+	RETURN_TRUE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, supportsLock)
+{
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, lock)
+{
+	zval *operation;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ZVAL(operation)
+	ZEND_PARSE_PARAMETERS_END();
+
+	(void) operation;
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, unlock)
+{
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isClosed)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(s->closed);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, shouldCloseHandlerWhenResourceCloses)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(!s->closed);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isReadableForSelect)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	/* isReadable() && !eof(): после закрытия и на конце данных селект
+	 * должен сразу сказать «нет», иначе цикл чтения залипает. */
+	bool readable = s->mode
+		&& (strchr(ZSTR_VAL(s->mode), 'r') != NULL || strchr(ZSTR_VAL(s->mode), '+') != NULL);
+
+	RETURN_BOOL(readable && !s->closed && s->position < s->size);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isWritableForSelect)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_BOOL(!s->closed);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, isExceptForSelect)
+{
+	RETURN_FALSE;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getUnreadBytes)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+	int left = s->size - s->position;
+
+	RETURN_LONG(left > 0 ? left : 0);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getChunkSize)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->chunk_size);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getReadBuffer)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->read_buffer);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getWriteBuffer)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->write_buffer_size);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getReadTimeoutSeconds)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->read_timeout_seconds);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getReadTimeoutMicroseconds)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	RETURN_LONG(s->read_timeout_microseconds);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, setBlocking)
+{
+	zend_bool blocking;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_BOOL(blocking)
+	ZEND_PARSE_PARAMETERS_END();
+
+	/* Поток поверх UFSR всегда синхронный: блокировка ничего не меняет. */
+	(void) blocking;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, setReadTimeout)
+{
+	zend_long seconds, microseconds = 0;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_LONG(seconds)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(microseconds)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s->read_timeout_seconds = (int) seconds;
+	s->read_timeout_microseconds = (int) microseconds;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, setChunkSize)
+{
+	zend_long size;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(size)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s->chunk_size = (int) size;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, setReadBuffer)
+{
+	zend_long size;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(size)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s->read_buffer = (int) size;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, setWriteBuffer)
+{
+	zend_long size;
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(size)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s->write_buffer_size = (int) size;
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getWrapperType)
+{
+	RETURN_STRING("raidkon.unified");
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getWrapperData)
+{
+	RETURN_NULL();
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getMediaType)
+{
+	RETURN_NULL();
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getStreamType)
+{
+	zend_object *case_obj = zend_enum_get_case_cstr(raidkon_unified_stream_type_ce, "RaidkonUnified");
+
+	if (!case_obj) {
+		RETURN_NULL();
+	}
+
+	/* RETURN_OBJ_COPY обязателен: zend_enum_get_case_cstr отдаёт объект из
+	 * таблицы констант класса и владение им не передаёт. С ZVAL_OBJ/RETURN_OBJ
+	 * refcount общего кейса уменьшался бы на каждом вызове, и после
+	 * нескольких обращений объект освободился бы, оставшись в таблице. */
+	RETURN_OBJ_COPY(case_obj);
+}
+
+PHP_METHOD(raidkon_ufsr_content_stream, getStat)
+{
+	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
+	zend_object *st;
+
+	if (s->closed) {
+		RETURN_NULL();
+	}
+	if (!raidkon_fs_stat_info_ce) {
+		RETURN_NULL();
+	}
+
+	object_init_ex(return_value, raidkon_fs_stat_info_ce);
+	st = Z_OBJ_P(return_value);
+
+	/* Свойства StatInfo — обычные long-свойства readonly-класса; конструктор
+	 * в C лишь раскладывает их по именам. Устанавливаем их напрямую: вызов
+	 * конструктора потребовал бы 13 аргументов, а zend_call_method_*
+	 * вариантов больше двух в libphp нет. */
+#define RAIDKON_UFSR_CS_SET_STAT_PROP(name, value) \
+	zend_update_property_long(raidkon_fs_stat_info_ce, st, name, sizeof(name) - 1, (zend_long) (value))
+
+	RAIDKON_UFSR_CS_SET_STAT_PROP("dev", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("ino", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("mode", 0100644);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("nlink", 1);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("uid", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("gid", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("rdev", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("size", s->size);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("atime", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("mtime", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("ctime", 0);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("blksize", 4096);
+	RAIDKON_UFSR_CS_SET_STAT_PROP("blocks", (s->size + 511) / 512);
+
+#undef RAIDKON_UFSR_CS_SET_STAT_PROP
+
+	if (EG(exception)) {
+		zval_ptr_dtor(return_value);
+		RETURN_THROWS();
+	}
+}
+
 static const zend_function_entry raidkon_ufsr_content_stream_methods[] = {
 	ZEND_ME(raidkon_ufsr_content_stream, readOnly, arginfo_raidkon_ufsr_cs_readOnly, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, readWrite, arginfo_raidkon_ufsr_cs_readWrite, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
@@ -513,6 +830,35 @@ static const zend_function_entry raidkon_ufsr_content_stream_methods[] = {
 	ZEND_ME(raidkon_ufsr_content_stream, isWritable, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	ZEND_ME(raidkon_ufsr_content_stream, isSeekable, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
 	ZEND_ME(raidkon_ufsr_content_stream, flush, arginfo_raidkon_no_params, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isBinary, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isBlocking, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isTimedOut, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isTty, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isLocal, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, supportsLock, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, lock, arginfo_raidkon_ufsr_cs_lock, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, unlock, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isClosed, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, shouldCloseHandlerWhenResourceCloses, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isReadableForSelect, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isWritableForSelect, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, isExceptForSelect, arginfo_raidkon_ufsr_cs_bool, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getUnreadBytes, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getChunkSize, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getReadBuffer, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getWriteBuffer, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getReadTimeoutSeconds, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getReadTimeoutMicroseconds, arginfo_raidkon_ufsr_cs_long, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, setBlocking, arginfo_raidkon_ufsr_cs_set_blocking, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, setReadTimeout, arginfo_raidkon_ufsr_cs_set_read_timeout, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, setChunkSize, arginfo_raidkon_ufsr_cs_set_int, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, setReadBuffer, arginfo_raidkon_ufsr_cs_set_int, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, setWriteBuffer, arginfo_raidkon_ufsr_cs_set_int, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getWrapperType, arginfo_raidkon_ufsr_cs_str, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getWrapperData, arginfo_raidkon_ufsr_cs_mixed, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getMediaType, arginfo_raidkon_ufsr_cs_str, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getStreamType, arginfo_raidkon_ufsr_cs_stream_type, ZEND_ACC_PUBLIC)
+	ZEND_ME(raidkon_ufsr_content_stream, getStat, arginfo_raidkon_ufsr_cs_stat, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
