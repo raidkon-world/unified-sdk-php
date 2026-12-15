@@ -819,13 +819,25 @@ static zval *raidkon_fs_invoke_write_option(zval *args, uint32_t num_args, zval 
 	{
 		zval mode_obj;
 		const char *mode_case = ((flags & PHP_FILE_APPEND) != 0) ? "Append" : "Replace";
-		if (zend_enum_get_case_cstr(raidkon_fs_write_mode_ce, mode_case) != NULL) {
-			zend_object *case_obj = zend_enum_get_case_cstr(raidkon_fs_write_mode_ce, mode_case);
-			if (case_obj) {
-				ZVAL_OBJ(&mode_obj, case_obj);
-				zend_update_property(raidkon_fs_write_option_ce, Z_OBJ_P(opt_storage), "mode", sizeof("mode") - 1, &mode_obj);
-				zval_ptr_dtor(&mode_obj);
-			}
+		zend_object *case_obj = zend_enum_get_case_cstr(raidkon_fs_write_mode_ce, mode_case);
+
+		if (case_obj) {
+			/* ZVAL_OBJ_COPY, а не ZVAL_OBJ: zend_enum_get_case_cstr
+			 * возвращает КЭШИРОВАННЫЙ объект кейса из таблицы констант
+			 * класса и владение им не передаёт. С ZVAL_OBJ следующий
+			 * zval_ptr_dtor уменьшал refcount общего объекта; после
+			 * нескольких file_put_contents он падал до нуля, объект
+			 * освобождался, но оставался в таблице констант — следующее
+			 * обращение читало освобождённую память и рушило кучу.
+			 *
+			 * Именно поэтому падение плавало по номеру записи (второй,
+			 * третий) и не воспроизводилось на одиночной записи:
+			 * нужно было накопить столько dtor, чтобы refcount дошёл
+			 * до нуля. Симптом — zend_mm_heap corrupted + SIGABRT
+			 * в flysystem/ramsey-uuid, где тесты пишут файлы повторно.
+			 */			ZVAL_OBJ_COPY(&mode_obj, case_obj);
+			zend_update_property(raidkon_fs_write_option_ce, Z_OBJ_P(opt_storage), "mode", sizeof("mode") - 1, &mode_obj);
+			zval_ptr_dtor(&mode_obj);
 		}
 	}
 	zend_update_property_bool(
