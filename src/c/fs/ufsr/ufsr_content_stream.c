@@ -384,7 +384,19 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 
 		ZVAL_STR_COPY(&arg, s->write_buffer);
 		ZVAL_UNDEF(&ret);
-		if (call_user_function(CG(function_table), &s->persist, NULL, &ret, 1, &arg) != SUCCESS
+		/* call_user_function(function_table, object, function_name, retval, argc, args).
+		 * Здесь стояло (CG(function_table), &s->persist, NULL, ...): второй
+		 * аргумент — это zend_object*, а передавался zval с callable, третий —
+		 * имя функции, а передавался NULL. Вызов уходил в разрешение функции
+		 * по NULL-имени и падал SIGSEGV (addr=0x8) на первом же fwrite в
+		 * файл внутри бандла.
+		 *
+		 * Верная форма — как в ветке append выше и как в rest проекта:
+		 * замыкание передаётся третьим аргументом, объекта нет.
+		 *
+		 * Именно поэтому падал любой fwrite: guzzle-psr7, flysystem и
+		 * ramsey-uuid в STUB-BIN-SO-TEST умирали на первой записи в поток. */
+		if (call_user_function(NULL, NULL, &s->persist, &ret, 1, &arg) != SUCCESS
 			|| Z_TYPE(ret) == IS_FALSE
 		) {
 			zval_ptr_dtor(&arg);
@@ -413,18 +425,29 @@ PHP_METHOD(raidkon_ufsr_content_stream, tell)
 	RETURN_LONG(s->position);
 }
 
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_seek, 0, 2, IS_LONG, 0)
+/* whence опционален и по умолчанию SEEK_SET — как в эталоне
+ * ContentStream::seek(int $offset, int $whence = SEEK_SET). С двумя
+ * обязательными аргументами ломался любой вызов fseek($h, $offset) без
+ * третьего параметра: PSR-7 Stream::seek передаёт whence только при явном
+ * указании, и guzzle-psr7 падал с ArgumentCountError на каждом seek.
+ *
+ * Значение по умолчанию в arginfo не указывается: для константы SEEK_SET
+ * ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE подставлял строку в таблицу
+ * аргументов, и загрузка расширения ломалась. Умолчание задаётся в самом
+ * методе (SEEK_SET в объявлении переменной). */
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_ufsr_cs_seek, 0, 1, IS_LONG, 0)
 	ZEND_ARG_TYPE_INFO(0, offset, IS_LONG, 0)
 	ZEND_ARG_TYPE_INFO(0, whence, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(raidkon_ufsr_content_stream, seek)
 {
-	zend_long offset, whence;
+	zend_long offset, whence = SEEK_SET;
 	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
 
-	ZEND_PARSE_PARAMETERS_START(2, 2)
+	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_LONG(offset)
+		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG(whence)
 	ZEND_PARSE_PARAMETERS_END();
 
