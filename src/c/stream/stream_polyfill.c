@@ -974,7 +974,37 @@ static PHP_METHOD(ProxyNativeStream, write)
 }
 
 RAIDKON_PROXY_NATIVE_CORE_FORWARD(eof)
-RAIDKON_PROXY_NATIVE_CORE_FORWARD(seek)
+/* seek реализуется явно, а не макросом RAIDKON_PROXY_NATIVE_CORE_FORWARD:
+ * тот объявляет метод без параметров и форвардит 0 аргументов. Для seek
+ * это означало, что до ContentStream::seek доходил вызов без offset, и
+ * любой fseek($h, $n) падал с ArgumentCountError «expects at least 1
+ * argument, 0 given» (16 ошибок в guzzle-psr7/LimitStreamTest).
+ *
+ * whence имеет умолчание SEEK_SET — как в StreamInterface и в эталонных
+ * реализациях ContentStream/ResourceStream/ProxyStream. */
+static PHP_METHOD(ProxyNativeStream, seek)
+{
+	zend_long offset, whence = SEEK_SET;
+	raidkon_proxy_native_object *intern = raidkon_proxy_native_from_obj(Z_OBJ_P(getThis()));
+	zval ret, arg1, arg2;
+
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_LONG(offset)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(whence)
+	ZEND_PARSE_PARAMETERS_END();
+
+	ZVAL_LONG(&arg1, offset);
+	ZVAL_LONG(&arg2, whence);
+	raidkon_proxy_native_call_core(intern, "seek", &ret, 2, &arg1, &arg2);
+	if (Z_TYPE(ret) == IS_LONG) {
+		RETVAL_LONG(Z_LVAL(ret));
+		return;
+	}
+	zval_ptr_dtor(&ret);
+	RETURN_LONG(-1);
+}
+
 RAIDKON_PROXY_NATIVE_CORE_FORWARD(tell)
 RAIDKON_PROXY_NATIVE_CORE_FORWARD(getStat)
 RAIDKON_PROXY_NATIVE_CORE_FORWARD(isReadable)
