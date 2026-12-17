@@ -1484,7 +1484,7 @@ int raidkon_unified_resource_stream_native_select_fd(zend_object *handler)
 		return -1;
 	}
 
-	if (php_stream_cast(native, PHP_STREAM_AS_FD_FOR_SELECT, (void *) &fd, 0) != SUCCESS) {
+	if (php_stream_cast(native, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *) &fd, 0) != SUCCESS) {
 		return -1;
 	}
 
@@ -2727,7 +2727,7 @@ static PHP_METHOD(ResourceStream, isReadableForSelect)
 		} else {
 			php_socket_t os_fd;
 
-			if (php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT, (void *) &os_fd, 0) == SUCCESS) {
+			if (php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *) &os_fd, 0) == SUCCESS) {
 				select_fd = (int) os_fd;
 			}
 		}

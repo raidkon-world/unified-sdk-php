@@ -45,7 +45,7 @@ static bool raidkon_unified_native_pipe_poll_eof(php_stream *native)
 	}
 
 	fd = -1;
-	if (php_stream_cast(native, PHP_STREAM_AS_FD_FOR_SELECT, (void *) &fd, 0) != SUCCESS) {
+	if (php_stream_cast(native, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *) &fd, 0) != SUCCESS) {
 		fd = -1;
 	}
 
@@ -53,10 +53,8 @@ static bool raidkon_unified_native_pipe_poll_eof(php_stream *native)
 		return 0;
 	}
 
-	if (!raidkon_unified_embed_proc_pipe_relay_closed(fd)) {
-		return 0;
-	}
-
+	/* Данные ещё есть — это не EOF, даже если пайп уже закрыт писателем:
+	 * прочитать остаток обязан вызывающий. */
 	if (ioctl(fd, FIONREAD, &avail) == 0 && avail > 0) {
 		return 0;
 	}
@@ -71,16 +69,24 @@ static bool raidkon_unified_native_pipe_poll_eof(php_stream *native)
 		return 0;
 	}
 
+	/* Обычный pipe: писатель закрыл конец — poll отдаёт POLLHUP (и
+	 * POLLRDHUP на Linux). Это и есть конец данных, ждать больше нечего. */
+	if (pfd.revents & POLLHUP) {
+		return 1;
+	}
 #ifdef POLLRDHUP
 	if (pfd.revents & POLLRDHUP) {
 		return 1;
 	}
 #endif
-	if ((pfd.revents & POLLHUP) && !(pfd.revents & POLLIN)) {
+
+	/* Embed-релей закрыт и данных не осталось — тоже конец. Проверка
+	 * embed-специфична: для обычного пайпа она не применима. */
+	if (raidkon_unified_embed_proc_pipe_relay_closed(fd)) {
 		return 1;
 	}
 
-	return 1;
+	return 0;
 }
 
 static void raidkon_unified_stream_ops_maybe_pump_embed_proc_pipes_on_read(php_stream *stream)
@@ -549,7 +555,28 @@ static bool raidkon_unified_poll_pipe_has_pending(int fd)
 		break;
 	}
 
-	return rc > 0 && (pfd.revents & POLLIN);
+	/* POLLHUP/POLLRDHUP — тоже «готово»: пайп закрыт писателем, и
+	 * stream_select обязан проснуться, иначе читатель ждёт впустую.
+	 *
+	 * Без этого цикл «select → fread → select» замирал на таймауте после
+	 * того, как все данные уже вычитаны: PHPUnit читает stdout подпроцесса
+	 * именно так (DefaultPhpProcess::run), и каждый тест с
+	 * @runInSeparateProcess ждал лишнюю секунду. Замер: proc_open('echo x')
+	 * + чтение до EOF — 1.0046 с на последнем select при завершившемся
+	 * процессе. */
+	if (rc > 0 && (pfd.revents & POLLIN)) {
+		return 1;
+	}
+	if (rc > 0 && (pfd.revents & POLLHUP)) {
+		return 1;
+	}
+#ifdef POLLRDHUP
+	if (rc > 0 && (pfd.revents & POLLRDHUP)) {
+		return 1;
+	}
+#endif
+
+	return 0;
 }
 
 static void raidkon_unified_poll_pipe_signal(int wfd)
@@ -1231,6 +1258,22 @@ static int raidkon_unified_stream_ops_close(php_stream *stream, int closefor)
 
 	/* Ephemeral wrapper detach (closefor=0): keep php_stream, handler, and unified cache. */
 	if (closefor == 0) {
+		/* Но poll-пару закрываем и здесь.
+		 *
+		 * PHP зовёт ops_close с closefor=0 при detach/prune обёртки, и это
+		 * происходит на каждый proc_open-пайп. poll-пара — два fd из pipe(),
+		 * созданные в raidkon_unified_poll_pipe_ensure для stream_select.
+		 * Если их не закрыть, они живут до конца процесса: замер в воркере
+		 * дал 12 → 23 → 32 → 41 fd по трём jobs, то есть ~9 fd на proc_open.
+		 * Дубликаты write-конца держали пайп открытым, читатель не получал
+		 * EOF и ждал секунду на каждом чтении: PHPUnit запускает тесты с
+		 * @runInSeparateProcess через proc_open и читает stdout до EOF,
+		 * из-за чего SystemNodeProviderTest шёл 414 с вместо 3.
+		 *
+		 * Закрываем только пару, не освобождая data: сама структура ещё
+		 * нужна потоку, а raidkon_unified_poll_pipe_close идемпотентен
+		 * (после закрытия поля становятся POLL_INVALID). */
+		raidkon_unified_poll_pipe_close(data);
 		return 0;
 	}
 
@@ -1241,6 +1284,49 @@ static int raidkon_unified_stream_ops_close(php_stream *stream, int closefor)
 			raidkon_unified_resource_stream_mark_embed_proc_user_closed(resolved);
 		}
 		raidkon_unified_stream_forget_cached_unified(handler_obj, stream);
+
+		/* Снимаем регистрацию endpoint и освобождаем данные потока.
+		 *
+		 * Раньше функция возвращала 0, не вызвав ни unregister, ни
+		 * raidkon_unified_stream_data_free. Следствие: poll-пара (два fd из
+		 * pipe()) оставалась открытой, а в Go-мосте запись endpoint'а в
+		 * endpointPollWakeW (os.NewFile поверх того же poll_w) жила до
+		 * shutdown. Замер в воркере: каждый proc_open добавлял ~9 fd, которые
+		 * не освобождались ни fclose, ни proc_close — 12 → 23 → 32 → 41 по
+		 * jobs. Дубликаты write-конца держали пайп открытым, поэтому читатель
+		 * не получал EOF и ждал секунду на каждом чтении: PHPUnit запускает
+		 * тесты с @runInSeparateProcess через proc_open и читает stdout до
+		 * EOF, из-за чего SystemNodeProviderTest шёл 414 с вместо 3.
+		 *
+		 * Хендлер не закрываем: это embed-пайп, его жизнью управляет мост. */
+		{
+			zval endpoint_ret;
+
+			if (zend_hash_str_exists(
+				&handler_obj->ce->function_table,
+				"getEmbedBridgeEndpointId",
+				sizeof("getEmbedBridgeEndpointId") - 1
+			)) {
+				zend_call_method(
+					handler_obj,
+					handler_obj->ce,
+					NULL,
+					"getEmbedBridgeEndpointId",
+					sizeof("getEmbedBridgeEndpointId") - 1,
+					&endpoint_ret,
+					0,
+					NULL,
+					NULL
+				);
+				if (Z_TYPE(endpoint_ret) == IS_LONG && Z_LVAL(endpoint_ret) > 0) {
+					raidkon_unified_stream_unregister_endpoint_poll((int) Z_LVAL(endpoint_ret));
+				}
+				zval_ptr_dtor(&endpoint_ret);
+			}
+		}
+
+		raidkon_unified_stream_data_free(data);
+		stream->abstract = NULL;
 
 		return 0;
 	}
@@ -1322,8 +1408,25 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 			php_stream_set_option(native, PHP_STREAM_OPTION_BLOCKING, 0, &was_blocking);
 			raidkon_unified_stream_ops_maybe_pump_embed_proc_pipes_on_read(stream);
 			nbytes = php_stream_read(native, buf, count);
-			while (nbytes == 0 && !native->eof && time(NULL) < deadline) {
-				if (embed_proc_pipe && raidkon_unified_native_pipe_poll_eof(native)) {
+
+			/* Цикл ожидания нужен ТОЛЬКО для embed-пайпов: там данные
+			 * доставляет релей асинхронно, и неблокирующее чтение может
+			 * вернуть 0 раньше, чем они доедут.
+			 *
+			 * Для обычного proc_open (не embed) этот цикл был чистым
+			 * ожиданием: после того как процесс отдал вывод, следующий
+			 * read возвращал 0 без eof (ребёнок ещё не пожат), и читатель
+			 * крутил time(NULL) < deadline целую секунду. Замер:
+			 * proc_open('echo x') + stream_get_contents — 1.01 с, из них
+			 * на open приходилось 0.002 с. PHPUnit запускает каждый тест
+			 * с @runInSeparateProcess через proc_open, поэтому
+			 * SystemNodeProviderTest (15 таких тестов) шёл 414 с вместо 3,
+			 * и весь ramsey-uuid не укладывался в лимит.
+			 *
+			 * Для не-embed сразу переходим к блокирующему чтению ниже: оно
+			 * вернётся либо с данными, либо с eof, без искусственной паузы. */
+			while (embed_proc_pipe && nbytes == 0 && !native->eof && time(NULL) < deadline) {
+				if (raidkon_unified_native_pipe_poll_eof(native)) {
 					native->eof = 1;
 					stream->eof = 1;
 					break;
@@ -1346,7 +1449,7 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 				if (nbytes == 0 && php_stream_eof(native)) {
 					break;
 				}
-				if (nbytes == 0 && embed_proc_pipe && raidkon_unified_native_pipe_poll_eof(native)) {
+				if (nbytes == 0 && raidkon_unified_native_pipe_poll_eof(native)) {
 					native->eof = 1;
 					stream->eof = 1;
 					break;
@@ -1358,8 +1461,21 @@ static ssize_t raidkon_unified_io_stream_ops_read(php_stream *stream, char *buf,
 				native->eof = 1;
 				stream->eof = 1;
 			} else if (nbytes == 0 && !native->eof && was_blocking && !embed_proc_pipe) {
-				php_stream_set_option(native, PHP_STREAM_OPTION_BLOCKING, 1, NULL);
-				nbytes = php_stream_read(native, buf, count);
+				/* Обычный proc_open: 0 байт при закрытом пайпе означает конец
+				 * данных. Повторное БЛОКИРУЮЩЕЕ чтение здесь ждало секунду на
+				 * каждом EOF: замер proc_open('echo x') + два fread давал
+				 * 1.0046 с на втором чтении, хотя процесс уже завершился
+				 * (proc_get_status: running=0). PHPUnit запускает каждый тест
+				 * с @runInSeparateProcess через proc_open и читает stdout до
+				 * EOF, поэтому SystemNodeProviderTest (15 таких тестов) шёл
+				 * 414 с вместо 3, и ramsey-uuid не укладывался в лимит.
+				 *
+				 * Проверяем EOF по poll на самом fd: если пайп закрыт и данных
+				 * не осталось, помечаем поток завершённым и отдаём 0 сразу. */
+				if (raidkon_unified_native_pipe_poll_eof(native)) {
+					native->eof = 1;
+					stream->eof = 1;
+				}
 			}
 			if (was_blocking) {
 				php_stream_set_option(native, PHP_STREAM_OPTION_BLOCKING, 1, NULL);
@@ -1834,8 +1950,21 @@ static void raidkon_unified_stream_apply_base_state(php_stream *stream, raidkon_
 	if (!raidkon_unified_handler_bool(data, "shouldCloseHandlerWhenResourceCloses")) {
 		/* Survive ephemeral unified wrapper refcount drops (stream_select prune). */
 		if (raidkon_unified_stream_handler_is_embed_os_proc_pipe(data)) {
-			/* stream_select prune: NO_CLOSE+NO_RSCR_DTOR; user notify via embed fclose hook. */
-			stream->flags |= PHP_STREAM_FLAG_NO_CLOSE | PHP_STREAM_FLAG_NO_RSCR_DTOR_CLOSE;
+			/* NO_CLOSE здесь НЕ ставится.
+			 *
+			 * С ним PHP вообще не вызывает ops_close у потока: fclose и снятие
+			 * последней ссылки проходят мимо, и освобождать poll-пару (два fd
+			 * из pipe()) некому. Замер в воркере: каждый proc_open оставлял
+			 * ~9 открытых fd — 12 → 23 → 32 → 41 по jobs. Дубликаты
+			 * write-конца держали пайп открытым, читатель не получал EOF и
+			 * ждал секунду на каждом чтении: PHPUnit запускает тесты с
+			 * @runInSeparateProcess через proc_open и читает stdout до EOF,
+			 * из-за чего SystemNodeProviderTest шёл 414 с вместо 3.
+			 *
+			 * NO_RSCR_DTOR_CLOSE оставляем: он гасит закрытие при падении
+			 * refcount эфемерной обёртки, но явный fclose доходит до
+			 * ops_close, где пара и освобождается. */
+			stream->flags |= PHP_STREAM_FLAG_NO_RSCR_DTOR_CLOSE;
 		} else if (raidkon_unified_stream_handler_is_embed_pipe(raidkon_unified_stream_handler(data))) {
 			stream->flags |= PHP_STREAM_FLAG_NO_CLOSE;
 		} else {
