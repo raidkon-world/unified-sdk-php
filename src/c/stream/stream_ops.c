@@ -1146,6 +1146,8 @@ static int raidkon_unified_io_stream_ops_stat(php_stream *stream, php_stream_sta
 	return 0;
 }
 
+static bool raidkon_unified_stream_handler_is_embed_os_proc_pipe(raidkon_unified_stream_data *data);
+
 static int raidkon_unified_stream_ops_cast(php_stream *stream, int castas, void **ret)
 {
 	raidkon_unified_stream_data *data = raidkon_unified_stream_data_from(stream);
@@ -1182,6 +1184,18 @@ static int raidkon_unified_stream_ops_cast(php_stream *stream, int castas, void 
 		int native_fd = raidkon_unified_resource_stream_native_select_fd(raidkon_unified_stream_handler(data));
 
 		if (native_fd >= 0) {
+			/* PHP_STREAM_CAST_RELEASE: поток становится недействительным, а fd
+			 * передаётся вызывающему. Здесь это означает, что владение native
+			 * fd уходит к ядру PHP — дублировать и закрывать его нам не нужно,
+			 * достаточно вернуть fd как есть.
+			 *
+			 * Без обработки RELEASE ядро считало поток «всё ещё владеющим» fd
+			 * и делало dup() для select, оставляя копию себе: замер strace на
+			 * воркере дал dup(18)=21 и dup(20)=22 на каждый proc_open, из них
+			 * fd 20 и 21 не закрывались ни разу за весь прогон. Дубликаты
+			 * держали write-конец пайпа открытым, читатель не получал EOF и
+			 * ждал секунду на каждом чтении — из-за этого
+			 * SystemNodeProviderTest шёл 414 с вместо 3. */
 			if (ret) {
 				*(php_socket_t *) ret = (php_socket_t) native_fd;
 			}
@@ -1191,6 +1205,22 @@ static int raidkon_unified_stream_ops_cast(php_stream *stream, int castas, void 
 
 	use_write_end = raidkon_unified_handler_bool(data, "isWritableForSelect")
 		&& !raidkon_unified_handler_bool(data, "isReadableForSelect");
+
+	/* Embed-пайп не отдаёт fd наружу.
+	 *
+	 * Раньше здесь создавалась poll-пара и её конец возвращался ядру PHP как
+	 * fd для select. Ядро дублировало его (dup) и оставляло копию себе: замер
+	 * strace на воркере дал dup(18)=21 и dup(20)=22 на каждый proc_open, при
+	 * этом close(20)=0 и close(21)=0 за весь прогон. Дубликаты write-конца
+	 * держали пайп открытым, читатель не получал EOF и ждал секунду на
+	 * каждом чтении — SystemNodeProviderTest шёл 414 с вместо 3.
+	 *
+	 * Embed-пайп живёт через мост (EmbedBridge), а готовность определяется
+	 * методами обработчика, поэтому fd ему не нужен: сообщаем FAILURE, и ядро
+	 * опрашивает поток через set_option/read, не заводя дескриптор. */
+	if (raidkon_unified_stream_handler_is_embed_os_proc_pipe(data)) {
+		return FAILURE;
+	}
 
 	raidkon_unified_poll_pipe_sync(data, use_write_end);
 
@@ -2089,7 +2119,23 @@ static php_stream *raidkon_unified_stream_create_io(raidkon_unified_stream_data 
 
 	raidkon_unified_stream_apply_io_state(stream, data);
 
-	if (embed_pipe) {
+	/* poll-пара для embed-пайпов НЕ создаётся.
+	 *
+	 * Embed-пайп не имеет native fd: данные идут через мост (EmbedBridge), а
+	 * готовность определяется методами isReadableForSelect()/isWritableForSelect()
+	 * на самом обработчике. Пара из pipe() в этом случае не используется для
+	 * ожидания данных, но её fd попадают в php_stream и ядро PHP дублирует их
+	 * при stream_select: замер strace на воркере дал dup(18)=21 и dup(20)=22
+	 * на каждый proc_open, причём fd 20 и 21 не закрывались ни разу за весь
+	 * прогон (close(20)=0, close(21)=0 при close(18)=4, close(22)=3).
+	 * Дубликаты write-конца держали пайп открытым, читатель не получал EOF и
+	 * ждал секунду на каждом чтении — из-за этого SystemNodeProviderTest
+	 * (15 тестов с @runInSeparateProcess) шёл 414 с вместо 3, и ramsey-uuid
+	 * не укладывался в лимит.
+	 *
+	 * Готовность embed-пайпа и так считается по обработчику, поэтому пара
+	 * нужна только не-embed потокам без native fd. */
+	if (!embed_pipe && !data->native_backed) {
 		raidkon_unified_poll_pipe_ensure(data);
 	}
 

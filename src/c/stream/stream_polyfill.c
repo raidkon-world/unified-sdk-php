@@ -4782,6 +4782,30 @@ PHP_FUNCTION(raidkon_unified_polyfill_stream_os_proc_pipe_pair)
 	add_index_long(return_value, 1, (zend_long) relay_fd);
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_polyfill_close_fd, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, fd, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+/* raidkon\unified\polyfill\stream\closeProcPipeFd закрывает сырой fd.
+ *
+ * Нужен после fopen('php://fd/N'): тот делает dup(), а исходный N остаётся
+ * открытым. Из PHP закрыть номер напрямую нечем — fclose работает с потоком,
+ * а не с дескриптором, поэтому закрытие делается здесь. */
+PHP_FUNCTION(raidkon_unified_polyfill_stream_close_proc_pipe_fd)
+{
+	zend_long fd;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(fd)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (fd < 0 || fd > INT_MAX) {
+		RETURN_FALSE;
+	}
+
+	RETURN_BOOL(close((int) fd) == 0);
+}
+
 PHP_FUNCTION(raidkon_unified_polyfill_stream_to_resource)
 {
 	zval *res;
@@ -5580,6 +5604,12 @@ static const zend_function_entry raidkon_polyfill_stream_functions[] = {
 		osProcPipePair,
 		zif_raidkon_unified_polyfill_stream_os_proc_pipe_pair,
 		arginfo_raidkon_polyfill_os_proc_pipe_pair
+	)
+	ZEND_NS_NAMED_FE(
+		"raidkon\\unified\\polyfill\\stream",
+		closeProcPipeFd,
+		zif_raidkon_unified_polyfill_stream_close_proc_pipe_fd,
+		arginfo_raidkon_polyfill_close_fd
 	)
 	ZEND_NS_NAMED_FE(
 		"raidkon\\unified\\polyfill\\stream",

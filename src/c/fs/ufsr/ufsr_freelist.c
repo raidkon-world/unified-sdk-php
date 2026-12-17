@@ -764,9 +764,20 @@ void raidkon_ufsr_sidecar_cleanup_locks(
 	(void) clusters;
 	(void) superblock;
 
-	if (!raidkon_ufsr_image_flock(img, LOCK_EX | LOCK_NB)) {
-		return;
-	}
+	/* Блокировку здесь НЕ берём и НЕ отпускаем.
+	 *
+	 * Функция вызывается из raidkon_ufsr_mutator_with_lock, где LOCK_EX уже
+	 * удерживается на том же fd. flock на одном fd не вложенный: повторный
+	 * LOCK_EX просто подтверждает удержание, а LOCK_UN в конце этой функции
+	 * снимал блокировку, которую держал вызывающий. Следующая мутация уже не
+	 * могла взять LOCK_EX с первой попытки и уходила в цикл ожидания
+	 * (50 мс, 100 мс, …) — замер давал стабильные ~140 мс на каждый
+	 * file_put_contents при fsync всего 0.7 мс.
+	 *
+	 * Сама уборка sidecar-локов ничего не пишет в образ: она только удаляет
+	 * файлы .freelist.*.lock и .dirent.*.lock рядом с ним, поэтому
+	 * эксклюзивная блокировка образа для неё не нужна — достаточно того, что
+	 * её держит вызывающий. */
 	ZVAL_STRING(&func, "glob");
 	for (p = 0; p < 2; p++) {
 		smart_str pat = {0};
@@ -791,7 +802,6 @@ void raidkon_ufsr_sidecar_cleanup_locks(
 		}
 	}
 	zval_ptr_dtor(&func);
-	raidkon_ufsr_image_flock(img, LOCK_UN);
 }
 
 bool raidkon_ufsr_directory_acquire_dirent_lock(raidkon_ufsr_image_object *img, uint64_t parent_offset)
