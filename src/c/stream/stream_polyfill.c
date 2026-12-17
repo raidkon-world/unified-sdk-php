@@ -1854,6 +1854,8 @@ static bool raidkon_embed_proc_unified_registry_inited;
 static HashTable raidkon_embed_proc_relay_closed_fds;
 static bool raidkon_embed_proc_relay_closed_fds_inited;
 
+static bool raidkon_embed_proc_unified_entry_is_open(raidkon_embed_proc_unified_entry *entry);
+
 static void raidkon_embed_proc_relay_closed_fds_init(void)
 {
 	if (raidkon_embed_proc_relay_closed_fds_inited) {
@@ -1939,6 +1941,7 @@ void raidkon_unified_embed_proc_pipe_register_unified(zval *unified, zend_object
 	raidkon_embed_proc_unified_entry *entry;
 	zend_ulong handle;
 	zval zv;
+	zval *entry_zv;
 
 	if (!unified || !handler || !raidkon_unified_stream_zval_is_resource(unified)) {
 		return;
@@ -1946,8 +1949,17 @@ void raidkon_unified_embed_proc_pipe_register_unified(zval *unified, zend_object
 
 	raidkon_embed_proc_unified_registry_init();
 	handle = (zend_ulong) Z_RES_HANDLE_P(unified);
-	if (zend_hash_index_exists(&raidkon_embed_proc_unified_registry, handle)) {
-		return;
+	entry_zv = zend_hash_index_find(&raidkon_embed_proc_unified_registry, handle);
+	if (entry_zv) {
+		/* Хендлы ресурсов переиспользуются, а запись живёт до конца запроса.
+		 * По совпадению хендла нельзя считать поток зарегистрированным: иначе
+		 * новый пайп не попадёт в реестр, а set_bridge_endpoint выставит
+		 * endpoint уже закрытому хендлеру — poll для нового пайпа не
+		 * зарегистрируется, и stream_select его не увидит. */
+		if (raidkon_embed_proc_unified_entry_is_open(Z_PTR_P(entry_zv))) {
+			return;
+		}
+		zend_hash_index_del(&raidkon_embed_proc_unified_registry, handle);
 	}
 
 	entry = ecalloc(1, sizeof(*entry));
@@ -2083,22 +2095,82 @@ bool raidkon_unified_embed_proc_pipe_fclose_user_zval(zval *unified)
 	return 1;
 }
 
+/* Жив ли пайп, записанный в реестр.
+ *
+ * Реестр нужен для пина хендлеров на время stream_select, поэтому записи в нём
+ * живут до конца запроса. Признак user_fclosed выставляется только в
+ * raidkon_unified_embed_proc_pipe_fclose_user_zval, то есть когда поток закрыли
+ * явным fclose(). Обычный путь proc_close (PHPUnit, popen) закрывает пайпы
+ * иначе, и флаг остаётся нулевым.
+ *
+ * Из-за этого счётчик реестра рос на единицу за каждый proc_close и никогда не
+ * убывал: замер дал phpOpen=1 при cRegistryOpen=41. EmbedExecuteProcess берёт
+ * max() от своего подсчёта и этого счётчика, поэтому «открытые пайпы» не
+ * кончались никогда, и каждый proc_close уходил в deferOrphanProcCloseEpoch
+ * вместо синхронного закрытия. Считаем по фактическому состоянию потока. */
+static bool raidkon_embed_proc_unified_entry_is_open(raidkon_embed_proc_unified_entry *entry)
+{
+	zend_object *resolved;
+	raidkon_resource_stream_object *intern;
+
+	if (!entry || entry->user_fclosed || !entry->handler) {
+		return 0;
+	}
+
+	resolved = raidkon_unified_resource_stream_resolve_handler(entry->handler);
+	if (!resolved) {
+		return 0;
+	}
+
+	intern = raidkon_resource_stream_from_obj(resolved);
+
+	return !(raidkon_resource_stream_is_closed(intern) || intern->user_proc_closed);
+}
+
 int raidkon_unified_embed_proc_count_open_registry(void)
 {
 	zend_ulong handle;
 	zval *entry_zv;
 	int open = 0;
+	zend_ulong *dead = NULL;
+	uint32_t dead_count = 0, dead_cap = 0;
 
 	if (!raidkon_stream_is_embed_host() || !raidkon_embed_proc_unified_registry_inited) {
 		return 0;
 	}
 
+	/* Запись реестра держит GC_ADDREF на хендлер, поэтому сам хендлер не умирает
+	 * никогда, и проверка по его внутреннему состоянию бесполезна: закрытый
+	 * поток продолжает выглядеть открытым. Замер на ramsey-uuid: phpOpen=1 при
+	 * cRegistryOpen=41, +1 за каждый proc_close.
+	 *
+	 * Точный признак смерти — владение: если на объект ссылается только реестр,
+	 * то есть refcount равен его собственному GC_ADDREF, поток уже никем не
+	 * используется. Такие записи удаляются, а их GC_ADDREF освобождается dtor'ом
+	 * записи — иначе закрытые пайпы копились до конца запроса. */
 	ZEND_HASH_FOREACH_NUM_KEY_VAL(&raidkon_embed_proc_unified_registry, handle, entry_zv) {
 		raidkon_embed_proc_unified_entry *entry = Z_PTR_P(entry_zv);
-		if (entry && !entry->user_fclosed) {
-			open++;
+
+		if (!entry || entry->user_fclosed || !entry->handler) {
+			continue;
 		}
+		if (GC_REFCOUNT(entry->handler) > 1) {
+			open++;
+			continue;
+		}
+		if (dead_count == dead_cap) {
+			dead_cap = dead_cap ? dead_cap * 2 : 16;
+			dead = dead ? erealloc(dead, dead_cap * sizeof(*dead)) : emalloc(dead_cap * sizeof(*dead));
+		}
+		dead[dead_count++] = handle;
 	} ZEND_HASH_FOREACH_END();
+
+	for (uint32_t i = 0; i < dead_count; i++) {
+		zend_hash_index_del(&raidkon_embed_proc_unified_registry, dead[i]);
+	}
+	if (dead) {
+		efree(dead);
+	}
 
 	return open;
 }

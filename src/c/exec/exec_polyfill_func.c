@@ -2010,6 +2010,40 @@ static bool raidkon_exec_shell_should_passthrough_native(zend_string *cmd)
 	return 1;
 }
 
+/* Команда содержит PHP-исполнение.
+ *
+ * Разбор в ExecuteSpec нужен только для PHP-команд: полифилл переписывает
+ * php-запуск на launcher, чтобы тот работал внутри монтирования. Обычные
+ * утилиты (id, echo, which) исполнять через spec бессмысленно — run_spec их не
+ * выполняет и возвращает пустой stdout. Замер в embed-воркере: exec('echo hi')
+ * давал false, shell_exec('echo hi') давал NULL, а proc_open('id -u') работал и
+ * возвращал 1000. Из-за этого SystemDceSecurityProvider не мог получить uid, и
+ * три теста ramsey-uuid падали с DceSecurityException. */
+static bool raidkon_exec_command_uses_php(zend_string *cmd)
+{
+	const char *s;
+	size_t len;
+
+	if (!cmd || ZSTR_LEN(cmd) == 0) {
+		return 0;
+	}
+	s = ZSTR_VAL(cmd);
+	len = ZSTR_LEN(cmd);
+
+	if (strstr(s, "<?php") != NULL) {
+		return 1;
+	}
+	if (strstr(s, ".php") != NULL) {
+		return 1;
+	}
+	/* Имя бинарника php в любом месте строки: /usr/bin/php, php8.4, php -r. */
+	if (strstr(s, "php") != NULL) {
+		return 1;
+	}
+
+	return 0;
+}
+
 static bool raidkon_exec_should_passthrough_native_exec(zend_string *cmd)
 {
 	zif_handler orig = raidkon_unified_orig_exec;
@@ -2021,7 +2055,18 @@ static bool raidkon_exec_should_passthrough_native_exec(zend_string *cmd)
 		return 1;
 	}
 
-	return raidkon_exec_shell_should_passthrough_native(cmd);
+	if (raidkon_exec_shell_should_passthrough_native(cmd)) {
+		return 1;
+	}
+	/* Не-PHP команда исполняется нативно.
+	 *
+	 * Разбор в ExecuteSpec переписывает php-запуск на launcher, и только для
+	 * этого он нужен. Обычные утилиты через spec не исполняются: замер в
+	 * embed-воркере дал exec('echo hi') === false и
+	 * shell_exec('echo hi') === NULL при работающем proc_open('id -u').
+	 * Отсюда DceSecurityException в трёх тестах ramsey-uuid: провайдер берёт
+	 * uid через shell_exec('id -u'). */
+	return !raidkon_exec_command_uses_php(cmd);
 }
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_raidkon_polyfill_exec_exec, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
@@ -2049,8 +2094,7 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_exec)
 		RETURN_FALSE;
 	}
 	cmd = Z_STR_P(command);
-	if (raidkon_exec_should_passthrough_native_exec(cmd)) {
-		zval native_args[3], native_ret;
+	if (raidkon_exec_should_passthrough_native_exec(cmd)) {		zval native_args[3], native_ret;
 		uint32_t num_args = 1;
 
 		ZVAL_COPY(&native_args[0], command);
@@ -2251,9 +2295,16 @@ PHP_FUNCTION(raidkon_unified_polyfill_exec_shell_exec)
 	if (Z_TYPE_P(command) != IS_STRING) {
 		RETURN_NULL();
 	}
-	/* Нет Go-моста — команда оболочки выполняется процессом ОС.
-	 * Полифилл разбирает строку в ExecuteSpec и без моста роняет which/composer. */
-	if (raidkon_exec_is_embed_host() && !raidkon_exec_go_embed_bridge_present()) {
+	/* Не-PHP команда исполняется нативно, как в обычном PHP.
+	 *
+	 * Разбор в ExecuteSpec нужен только для php-запуска: полифилл переписывает
+	 * его на launcher. Обычные утилиты через spec не исполняются — замер в
+	 * embed-воркере дал shell_exec('echo hi') === NULL при работающем
+	 * proc_open('id -u') === "1000". Из-за этого SystemDceSecurityProvider не
+	 * получал uid, и три теста ramsey-uuid падали с DceSecurityException. */
+	if (raidkon_exec_is_embed_host()
+		&& (!raidkon_exec_go_embed_bridge_present()
+			|| !raidkon_exec_command_uses_php(Z_STR_P(command)))) {
 		zval native_args[1], native_ret;
 
 		ZVAL_COPY(&native_args[0], command);
