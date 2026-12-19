@@ -27,7 +27,7 @@ Runtime — C-расширение `.so` (`.so`-only; `reference/php-inc/` не 
         }
     ],
     "require-dev": {
-        "raidkon/unified-php-stubs": "0.1.2"
+        "raidkon/unified-php-stubs": "0.1.3"
     }
 }
 ```

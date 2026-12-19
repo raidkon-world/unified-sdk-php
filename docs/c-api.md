@@ -282,7 +282,7 @@ typedef struct _raidkon_fs_tree_iter raidkon_fs_tree_iter_t;
 
 | Функция | Возврат |
 |---------|---------|
-| `raidkon\unified\version(): string` | `"0.1.2"` |
+| `raidkon\unified\version(): string` | `"0.1.3"` |
 
 ### 10.2. Внутреннее (`extension.h`, `file_internal.h`)
 
