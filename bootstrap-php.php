@@ -86,8 +86,15 @@ function raidkon_unified_is_stub_promise(): bool
 		return false;
 	}
 
-	$file = (new \ReflectionMethod(\raidkon\unified\polyfill\async\Promise::class, 'deferred'))
-		->getFileName();
+	$method = new \ReflectionMethod(\raidkon\unified\polyfill\async\Promise::class, 'deferred');
+	if ($method->isInternal()) {
+		return false;
+	}
+
+	$file = $method->getFileName();
+	if (!\is_string($file)) {
+		return false;
+	}
 
 	return str_contains($file, '/stubs/') || str_contains($file, '\\stubs\\');
 }
