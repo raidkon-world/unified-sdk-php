@@ -19,7 +19,6 @@ extern zend_class_entry *raidkon_polyfill_promise_ce;
 extern zend_class_entry *raidkon_polyfill_call_promise_ce;
 
 typedef struct {
-	zend_object std;
 	zend_bool pending;
 	zend_bool fulfilled;
 	zval value;
@@ -27,6 +26,7 @@ typedef struct {
 	zval waiters;
 	zval on_settle;
 	zval ctor_executor;
+	zend_object std;
 } raidkon_promise_obj;
 
 static inline raidkon_promise_obj *raidkon_promise_from_obj(zend_object *obj)

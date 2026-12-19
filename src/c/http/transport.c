@@ -30,6 +30,7 @@ typedef struct {
 	CURL *easy;
 	raidkon_http_curl_buffer buffer;
 	struct curl_slist *header_list;
+	char *post_fields;
 #endif
 	zend_object *promise;
 } raidkon_http_pending_request;
@@ -39,6 +40,7 @@ static CURLM *raidkon_http_curl_multi = NULL;
 #endif
 
 static HashTable raidkon_http_pending;
+static zend_bool raidkon_http_pending_initialized = 0;
 static zval raidkon_http_poller;
 static zend_bool raidkon_http_poller_registered = 0;
 
@@ -160,6 +162,9 @@ static void raidkon_http_pending_dtor(zval *zv)
 	}
 	if (pending->buffer.data != NULL) {
 		efree(pending->buffer.data);
+	}
+	if (pending->post_fields != NULL) {
+		efree(pending->post_fields);
 	}
 	efree(pending);
 }
@@ -298,6 +303,9 @@ static zend_object *raidkon_http_transport_fetch_curl(zend_object *request)
 	if (easy == NULL) {
 		raidkon_http_transport_reject_runtime(promise, "curl_init failed");
 		zend_string_release(method);
+		zval_ptr_dtor(&headers_zv);
+		zval_ptr_dtor(&body_zv);
+		zval_ptr_dtor(&signal_zv);
 		return promise;
 	}
 
@@ -308,6 +316,7 @@ static zend_object *raidkon_http_transport_fetch_curl(zend_object *request)
 	pending->buffer.data = NULL;
 	pending->buffer.len = 0;
 	pending->header_list = NULL;
+	pending->post_fields = NULL;
 
 	curl_easy_setopt(easy, CURLOPT_URL, ZSTR_VAL(url));
 	curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, raidkon_http_curl_write);
@@ -341,7 +350,9 @@ static zend_object *raidkon_http_transport_fetch_curl(zend_object *request)
 	if (Z_TYPE(body_zv) == IS_STRING
 		&& strcmp(ZSTR_VAL(method), "GET") != 0
 		&& strcmp(ZSTR_VAL(method), "HEAD") != 0) {
-		curl_easy_setopt(easy, CURLOPT_POSTFIELDS, Z_STRVAL(body_zv));
+		/* POSTFIELDS не копирует буфер, а Request освобождается до poll. */
+		pending->post_fields = estrndup(Z_STRVAL(body_zv), Z_STRLEN(body_zv));
+		curl_easy_setopt(easy, CURLOPT_POSTFIELDS, pending->post_fields);
 		curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, (long)Z_STRLEN(body_zv));
 	}
 
@@ -352,6 +363,9 @@ static zend_object *raidkon_http_transport_fetch_curl(zend_object *request)
 	raidkon_http_transport_register_poller();
 
 	zend_string_release(method);
+	zval_ptr_dtor(&headers_zv);
+	zval_ptr_dtor(&body_zv);
+	zval_ptr_dtor(&signal_zv);
 
 	return promise;
 }
@@ -364,9 +378,11 @@ zend_object *raidkon_http_transport_fetch(zend_object *request)
 	raidkon_http_request_read_signal(request, &signal_zv);
 	if (raidkon_http_signal_is_aborted(&signal_zv)) {
 		zend_object *promise = raidkon_promise_create_pending();
+		zval_ptr_dtor(&signal_zv);
 		raidkon_http_transport_reject_runtime(promise, "fetch aborted");
 		return promise;
 	}
+	zval_ptr_dtor(&signal_zv);
 
 #ifdef HAVE_HTTP_TRANSPORT_CURL
 	return raidkon_http_transport_fetch_curl(request);
@@ -381,13 +397,16 @@ zend_object *raidkon_http_transport_fetch(zend_object *request)
 
 void raidkon_unified_http_transport_minit(int module_type)
 {
+	/* Таблица живёт между запросами: persistent=1, иначе arData после fetch
+	 * оказывается в памяти запроса и zend_hash_destroy на MSHUTDOWN бьёт кучу. */
 	zend_hash_init(&raidkon_http_pending, 8, NULL,
 #ifdef HAVE_HTTP_TRANSPORT_CURL
 		raidkon_http_pending_dtor
 #else
 		NULL
 #endif
-		, 0);
+		, 1);
+	raidkon_http_pending_initialized = 1;
 	ZVAL_UNDEF(&raidkon_http_poller);
 	raidkon_http_poller_registered = 0;
 #ifdef HAVE_HTTP_TRANSPORT_CURL
@@ -398,7 +417,10 @@ void raidkon_unified_http_transport_minit(int module_type)
 
 void raidkon_unified_http_transport_mshutdown(void)
 {
-	zend_hash_destroy(&raidkon_http_pending);
+	if (raidkon_http_pending_initialized) {
+		zend_hash_destroy(&raidkon_http_pending);
+		raidkon_http_pending_initialized = 0;
+	}
 	if (Z_TYPE(raidkon_http_poller) != IS_UNDEF) {
 		zval_ptr_dtor(&raidkon_http_poller);
 		ZVAL_UNDEF(&raidkon_http_poller);
@@ -418,5 +440,12 @@ void raidkon_unified_http_transport_rshutdown(void)
 		raidkon_event_loop_unregister_poller(&raidkon_http_poller);
 		raidkon_http_poller_registered = 0;
 	}
-	zend_hash_clean(&raidkon_http_pending);
+	if (raidkon_http_pending_initialized) {
+		zend_hash_clean(&raidkon_http_pending);
+	}
+	/* Closure поллера нельзя освобождать на MSHUTDOWN: objects_store уже уничтожен. */
+	if (Z_TYPE(raidkon_http_poller) != IS_UNDEF) {
+		zval_ptr_dtor(&raidkon_http_poller);
+		ZVAL_UNDEF(&raidkon_http_poller);
+	}
 }

@@ -45,13 +45,14 @@ void raidkon_unified_fs_mshutdown(int module_number, int module_type)
 
 void raidkon_unified_fs_rshutdown(void)
 {
-}
-
-void raidkon_unified_fs_post_deactivate(void)
-{
-	/* registry/alias/native — после zend_destroy_executor (см. post_deactivate_func). */
+	/* Объекты ещё живы: post_deactivate вызывается после shutdown_executor(),
+	 * когда EG(objects_store).object_buckets уже NULL. */
 	raidkon_mount_registry_rshutdown();
 	raidkon_fs_registry_rshutdown();
 	raidkon_fs_native_rshutdown();
 	raidkon_fs_alias_rshutdown();
+}
+
+void raidkon_unified_fs_post_deactivate(void)
+{
 }

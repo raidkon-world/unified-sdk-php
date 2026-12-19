@@ -282,7 +282,8 @@ void raidkon_event_loop_unregister_poller(zval *poller)
 	}
 
 	ZEND_HASH_FOREACH_NUM_KEY_VAL(Z_ARRVAL(raidkon_event_loop_pollers), idx, entry) {
-		if (entry == poller) {
+		/* В массив кладётся копия zval, поэтому сравнивать нужно значение, не указатель. */
+		if (zend_is_identical(entry, poller)) {
 			zend_hash_index_del(Z_ARRVAL(raidkon_event_loop_pollers), idx);
 			break;
 		}

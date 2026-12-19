@@ -10,24 +10,24 @@
 
 typedef struct {
 	st_client_t ipc;
-	zend_object std;
 	zend_llist pending;
 	time_t last_io;
 	zend_bool persistent;
 	zend_long default_timeout;
+	zend_object std;
 } php_st_client_t;
 
 typedef struct {
 	st_server_t *srv;
-	zend_object std;
 	zend_llist event_handlers;
 	zend_bool closed;
+	zend_object std;
 } php_st_server_t;
 
 typedef struct {
-	zend_object std;
 	st_server_event_t ev;
 	zval server_zv;
+	zend_object std;
 } php_st_event_t;
 
 static inline php_st_client_t *php_st_client_obj(zend_object *obj)

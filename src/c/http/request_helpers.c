@@ -9,58 +9,117 @@
 #include "http.h"
 #include "http_internal.h"
 
-static void raidkon_http_request_read_options(zend_object *request, zval *options)
+static zval *raidkon_http_request_read_options(zend_object *request, zval *rv)
 {
-	zend_read_property(raidkon_http_request_ce, request, "options", sizeof("options") - 1, 1, options);
+	return raidkon_http_read_prop(
+		raidkon_http_request_ce,
+		request,
+		"options",
+		sizeof("options") - 1,
+		rv
+	);
+}
+
+static zval *raidkon_http_options_read_prop(
+	zend_object *request,
+	const char *name,
+	size_t name_len,
+	zval *options_rv,
+	zval *prop_rv
+)
+{
+	zval *options = raidkon_http_request_read_options(request, options_rv);
+
+	if (Z_TYPE_P(options) != IS_OBJECT) {
+		ZVAL_NULL(prop_rv);
+		return prop_rv;
+	}
+
+	return raidkon_http_read_prop(
+		raidkon_http_init_options_ce,
+		Z_OBJ_P(options),
+		name,
+		name_len,
+		prop_rv
+	);
 }
 
 zend_string *raidkon_http_request_read_url(zend_object *request)
 {
-	zval url;
+	zval rv;
+	zval *url = raidkon_http_read_prop(
+		raidkon_http_request_ce,
+		request,
+		"url",
+		sizeof("url") - 1,
+		&rv
+	);
 
-	zend_read_property(raidkon_http_request_ce, request, "url", sizeof("url") - 1, 1, &url);
-	if (Z_TYPE(url) != IS_STRING) {
+	if (Z_TYPE_P(url) != IS_STRING) {
 		return ZSTR_EMPTY_ALLOC();
 	}
 
-	return Z_STR(url);
+	return Z_STR_P(url);
 }
 
 zend_string *raidkon_http_request_read_method(zend_object *request)
 {
-	zval options, method;
+	zval options_rv, method_rv;
+	zval *method = raidkon_http_options_read_prop(
+		request,
+		"method",
+		sizeof("method") - 1,
+		&options_rv,
+		&method_rv
+	);
 
-	raidkon_http_request_read_options(request, &options);
-	zend_read_property(raidkon_http_init_options_ce, Z_OBJ(options), "method", sizeof("method") - 1, 1, &method);
-	if (Z_TYPE(method) != IS_STRING) {
+	if (Z_TYPE_P(method) != IS_STRING) {
 		return ZSTR_INIT_LITERAL("GET", 0);
 	}
 
-	return zend_string_toupper(Z_STR(method));
+	return zend_string_toupper(Z_STR_P(method));
 }
 
 void raidkon_http_request_read_headers(zend_object *request, zval *headers)
 {
-	zval options;
+	zval options_rv, headers_rv;
+	zval *value = raidkon_http_options_read_prop(
+		request,
+		"headers",
+		sizeof("headers") - 1,
+		&options_rv,
+		&headers_rv
+	);
 
-	raidkon_http_request_read_options(request, &options);
-	zend_read_property(raidkon_http_init_options_ce, Z_OBJ(options), "headers", sizeof("headers") - 1, 1, headers);
+	ZVAL_COPY(headers, value);
 }
 
 void raidkon_http_request_read_body(zend_object *request, zval *body)
 {
-	zval options;
+	zval options_rv, body_rv;
+	zval *value = raidkon_http_options_read_prop(
+		request,
+		"body",
+		sizeof("body") - 1,
+		&options_rv,
+		&body_rv
+	);
 
-	raidkon_http_request_read_options(request, &options);
-	zend_read_property(raidkon_http_init_options_ce, Z_OBJ(options), "body", sizeof("body") - 1, 1, body);
+	ZVAL_COPY(body, value);
 }
 
 void raidkon_http_request_read_signal(zend_object *request, zval *signal)
 {
-	zval options;
+	zval options_rv, signal_rv;
+	zval *value = raidkon_http_options_read_prop(
+		request,
+		"signal",
+		sizeof("signal") - 1,
+		&options_rv,
+		&signal_rv
+	);
 
-	raidkon_http_request_read_options(request, &options);
-	zend_read_property(raidkon_http_init_options_ce, Z_OBJ(options), "signal", sizeof("signal") - 1, 1, signal);
+	ZVAL_COPY(signal, value);
 }
 
 zend_object *raidkon_http_response_create(zend_long status, zval *headers, zend_string *body)
@@ -74,7 +133,8 @@ zend_object *raidkon_http_response_create(zend_long status, zval *headers, zend_
 	} else {
 		array_init(&headers_zv);
 	}
-	ZVAL_STR(&body_zv, body);
+	/* poll владеет исходной строкой и освободит её после create. */
+	ZVAL_STR_COPY(&body_zv, body);
 
 	raidkon_zend_call_method_with_3_params(
 		Z_OBJ(obj_zv),

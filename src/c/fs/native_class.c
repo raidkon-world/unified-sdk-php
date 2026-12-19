@@ -131,10 +131,20 @@ static zend_result raidkon_fs_native_path_get_path_str(zval *path_obj, zval *pat
 	return raidkon_fs_native_path_call_0(path_obj, "getPath", path_out);
 }
 
+static zval *raidkon_fs_native_read_prop(zend_class_entry *scope, zend_object *object, const char *name, size_t name_len, zval *rv)
+{
+	return zend_read_property(scope, object, name, name_len, 1, rv);
+}
+
 static void raidkon_fs_native_read_obj_prop(zval *obj, const char *name, zval *out)
 {
+	zval *prop;
+
 	ZVAL_UNDEF(out);
-	zend_read_property(Z_OBJCE_P(obj), Z_OBJ_P(obj), name, strlen(name), 0, out);
+	prop = raidkon_fs_native_read_prop(Z_OBJCE_P(obj), Z_OBJ_P(obj), name, strlen(name), out);
+	if (prop != out) {
+		ZVAL_COPY(out, prop);
+	}
 }
 
 static void raidkon_fs_native_apply_write_option_flags(zval *option_obj, zend_long *flags)
@@ -266,7 +276,7 @@ static zend_object *raidkon_fs_native_pathinfo_create_obj(zend_class_entry *ce)
 {
 	raidkon_native_pathinfo_object *pi;
 
-	pi = ecalloc(1, sizeof(raidkon_native_pathinfo_object));
+	pi = ecalloc(1, sizeof(raidkon_native_pathinfo_object) + zend_object_properties_size(ce));
 	zend_object_std_init(&pi->std, ce);
 	object_properties_init(&pi->std, ce);
 	ZVAL_UNDEF(&pi->path);
@@ -278,6 +288,8 @@ static zend_object *raidkon_fs_native_pathinfo_create_obj(zend_class_entry *ce)
 static zend_object *raidkon_fs_native_fs_create_obj(zend_class_entry *ce)
 {
 	zend_object *obj = zend_objects_new(ce);
+
+	object_properties_init(obj, ce);
 
 	return obj;
 }
@@ -433,8 +445,14 @@ PHP_METHOD(raidkon_native_pathinfo, getType)
 		zval_ptr_dtor(&statinfo);
 		if (Z_TYPE(path_type) == IS_OBJECT) {
 			zval case_name;
-			zend_read_property(Z_OBJCE(path_type), Z_OBJ(path_type), "name", sizeof("name") - 1, 0, &case_name);
-			if (Z_TYPE(case_name) == IS_STRING && strcmp(Z_STRVAL(case_name), "Unknown") != 0) {
+			zval *case_name_p = raidkon_fs_native_read_prop(
+				Z_OBJCE(path_type),
+				Z_OBJ(path_type),
+				"name",
+				sizeof("name") - 1,
+				&case_name
+			);
+			if (Z_TYPE_P(case_name_p) == IS_STRING && strcmp(Z_STRVAL_P(case_name_p), "Unknown") != 0) {
 				RETURN_OBJ_COPY(Z_OBJ(path_type));
 			}
 		}
@@ -506,12 +524,18 @@ PHP_METHOD(raidkon_native_pathinfo, getModificationTime)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "mtime", sizeof("mtime") - 1, 0, &mtime);
+	zval *mtime_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"mtime",
+		sizeof("mtime") - 1,
+		&mtime
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(mtime) == IS_NULL) {
+	if (Z_TYPE_P(mtime_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&mtime));
+	RETURN_LONG(zval_get_long(mtime_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getAccessTime)
@@ -522,12 +546,18 @@ PHP_METHOD(raidkon_native_pathinfo, getAccessTime)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "atime", sizeof("atime") - 1, 0, &atime);
+	zval *atime_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"atime",
+		sizeof("atime") - 1,
+		&atime
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(atime) == IS_NULL) {
+	if (Z_TYPE_P(atime_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&atime));
+	RETURN_LONG(zval_get_long(atime_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getMetadataChangeTime)
@@ -538,12 +568,18 @@ PHP_METHOD(raidkon_native_pathinfo, getMetadataChangeTime)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "ctime", sizeof("ctime") - 1, 0, &ctime);
+	zval *ctime_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"ctime",
+		sizeof("ctime") - 1,
+		&ctime
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(ctime) == IS_NULL) {
+	if (Z_TYPE_P(ctime_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&ctime));
+	RETURN_LONG(zval_get_long(ctime_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getPerms)
@@ -570,12 +606,18 @@ PHP_METHOD(raidkon_native_pathinfo, getOwner)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "uid", sizeof("uid") - 1, 0, &uid);
+	zval *uid_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"uid",
+		sizeof("uid") - 1,
+		&uid
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(uid) == IS_NULL) {
+	if (Z_TYPE_P(uid_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&uid));
+	RETURN_LONG(zval_get_long(uid_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getGroup)
@@ -586,12 +628,18 @@ PHP_METHOD(raidkon_native_pathinfo, getGroup)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "gid", sizeof("gid") - 1, 0, &gid);
+	zval *gid_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"gid",
+		sizeof("gid") - 1,
+		&gid
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(gid) == IS_NULL) {
+	if (Z_TYPE_P(gid_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&gid));
+	RETURN_LONG(zval_get_long(gid_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getInode)
@@ -602,12 +650,18 @@ PHP_METHOD(raidkon_native_pathinfo, getInode)
 		|| Z_TYPE(statinfo) != IS_OBJECT) {
 		RETURN_NULL();
 	}
-	zend_read_property(Z_OBJCE(statinfo), Z_OBJ(statinfo), "ino", sizeof("ino") - 1, 0, &ino);
+	zval *ino_p = raidkon_fs_native_read_prop(
+		Z_OBJCE(statinfo),
+		Z_OBJ(statinfo),
+		"ino",
+		sizeof("ino") - 1,
+		&ino
+	);
 	zval_ptr_dtor(&statinfo);
-	if (Z_TYPE(ino) == IS_NULL) {
+	if (Z_TYPE_P(ino_p) == IS_NULL) {
 		RETURN_NULL();
 	}
-	RETURN_LONG(zval_get_long(&ino));
+	RETURN_LONG(zval_get_long(ino_p));
 }
 
 PHP_METHOD(raidkon_native_pathinfo, getStat)

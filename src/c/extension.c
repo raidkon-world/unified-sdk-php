@@ -94,8 +94,9 @@ PHP_RINIT_FUNCTION(raidkon_unified)
 PHP_RSHUTDOWN_FUNCTION(raidkon_unified)
 {
 	raidkon_exec_diag("raidkon-rshutdown-begin");
-	raidkon_async_rshutdown();
+	/* HTTP снимает curl-поллер, пока event loop ещё жив. */
 	raidkon_unified_http_rshutdown();
+	raidkon_async_rshutdown();
 	raidkon_unified_exec_rshutdown();
 	raidkon_unified_service_bridge_rshutdown();
 	raidkon_unified_stream_rshutdown();

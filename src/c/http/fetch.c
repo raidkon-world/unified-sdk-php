@@ -25,7 +25,8 @@ static zend_object *raidkon_http_request_from_url(zend_string *url, zend_object 
 	ZVAL_STR(&url_zv, url);
 
 	if (options) {
-		ZVAL_OBJ(&options_zv, options);
+		/* Временный InitOptions из fetch($url, new InitOptions()) нельзя отпускать здесь. */
+		ZVAL_OBJ_COPY(&options_zv, options);
 	} else {
 		object_init_ex(&options_zv, raidkon_http_init_options_ce);
 		raidkon_zend_call_method_with_0_params(

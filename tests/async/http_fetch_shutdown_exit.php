@@ -14,4 +14,10 @@ if ($response->status() !== 200) {
 	exit(1);
 }
 
+$empty = new raidkon\unified\http\Response(200, [], 'ok');
+if ($empty->body() !== 'ok' || $empty->headers() !== []) {
+	fwrite(STDERR, "Response([],) не должен падать на interned empty array\n");
+	exit(1);
+}
+
 echo "ok\n";

@@ -432,7 +432,7 @@ PHP_METHOD(Entity, basename)
  * UFSR, здесь только проброс с сохранением семантики guarded()/guardedBool().
  */
 
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_fs_entity_opt_obj, 0, 0, _IS_BOOL, 1)
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_raidkon_fs_entity_get_content, 0, 0, IS_STRING, 1)
 	ZEND_ARG_OBJ_INFO(0, option, raidkon\\unified\\fs\\interfaces\\ReadOptionInterface, 1)
 ZEND_END_ARG_INFO()
 
@@ -874,7 +874,7 @@ static const zend_function_entry raidkon_fs_entity_methods[] = {
 	PHP_ME(Entity, isWritable, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, isExecutable, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, basename, arginfo_raidkon_spl_fs_none, ZEND_ACC_PUBLIC)
-	PHP_ME(Entity, getContent, arginfo_raidkon_fs_entity_opt_obj, ZEND_ACC_PUBLIC)
+	PHP_ME(Entity, getContent, arginfo_raidkon_fs_entity_get_content, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, putContent, arginfo_raidkon_fs_entity_any, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, open, arginfo_raidkon_fs_entity_any, ZEND_ACC_PUBLIC)
 	PHP_ME(Entity, hash, arginfo_raidkon_fs_entity_any, ZEND_ACC_PUBLIC)
