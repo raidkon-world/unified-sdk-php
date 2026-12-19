@@ -5,6 +5,7 @@
 #include "php.h"
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_closures.h"
+#include "Zend/zend_gc.h"
 #include "async_internal.h"
 
 zend_class_entry *raidkon_polyfill_promise_ce;
@@ -27,13 +28,44 @@ static zend_object *raidkon_promise_create_object(zend_class_entry *ce)
 static void raidkon_promise_free_object(zend_object *obj)
 {
 	raidkon_promise_obj *promise = raidkon_promise_from_obj(obj);
+	zval value, reason, waiters, on_settle, ctor_executor;
 
-	zval_ptr_dtor(&promise->value);
-	zval_ptr_dtor(&promise->reason);
-	zval_ptr_dtor(&promise->waiters);
-	zval_ptr_dtor(&promise->on_settle);
-	zval_ptr_dtor(&promise->ctor_executor);
+	/* Отцепляем поля до std_dtor: destructor Exception из reason не должен видеть полуживой Promise. */
+	ZVAL_COPY_VALUE(&value, &promise->value);
+	ZVAL_COPY_VALUE(&reason, &promise->reason);
+	ZVAL_COPY_VALUE(&waiters, &promise->waiters);
+	ZVAL_COPY_VALUE(&on_settle, &promise->on_settle);
+	ZVAL_COPY_VALUE(&ctor_executor, &promise->ctor_executor);
+	ZVAL_UNDEF(&promise->value);
+	ZVAL_UNDEF(&promise->reason);
+	ZVAL_UNDEF(&promise->waiters);
+	ZVAL_UNDEF(&promise->on_settle);
+	ZVAL_UNDEF(&promise->ctor_executor);
+
 	zend_object_std_dtor(obj);
+
+	zval_ptr_dtor(&reason);
+	zval_ptr_dtor(&value);
+	zval_ptr_dtor(&waiters);
+	zval_ptr_dtor(&on_settle);
+	zval_ptr_dtor(&ctor_executor);
+}
+
+static HashTable *raidkon_promise_get_gc(zend_object *obj, zval **table, int *n)
+{
+	raidkon_promise_obj *promise = raidkon_promise_from_obj(obj);
+	zend_get_gc_buffer *gc_buffer = zend_get_gc_buffer_create();
+
+	/* *table должен указывать на непрерывный массив zval, а не на массив указателей.
+	 * Exception.trace держит Promise, Promise держит reason — цикл собирается только через get_gc. */
+	zend_get_gc_buffer_add_zval(gc_buffer, &promise->value);
+	zend_get_gc_buffer_add_zval(gc_buffer, &promise->reason);
+	zend_get_gc_buffer_add_zval(gc_buffer, &promise->waiters);
+	zend_get_gc_buffer_add_zval(gc_buffer, &promise->on_settle);
+	zend_get_gc_buffer_add_zval(gc_buffer, &promise->ctor_executor);
+	zend_get_gc_buffer_use(gc_buffer, table, n);
+
+	return obj->properties;
 }
 
 void raidkon_promise_init_state(raidkon_promise_obj *promise)
@@ -57,6 +89,7 @@ zend_result raidkon_async_array_callable(zval *callable, zend_object *obj, const
 	zval obj_zv, method_zv;
 
 	ZVAL_OBJ(&obj_zv, obj);
+	GC_ADDREF(obj);
 	ZVAL_STRING(&method_zv, method);
 	array_init(callable);
 	add_index_zval(callable, 0, &obj_zv);
@@ -158,7 +191,12 @@ static void raidkon_promise_start_executor(zend_object *promise_obj, zval *execu
 		return;
 	}
 
-	zend_create_closure(&closure, fn, raidkon_polyfill_promise_ce, NULL, NULL);
+	{
+		zval this_zv;
+		ZVAL_OBJ(&this_zv, promise_obj);
+		/* Fiber вызывает closure без $this — Promise нужно привязать явно. */
+		zend_create_closure(&closure, fn, raidkon_polyfill_promise_ce, raidkon_polyfill_promise_ce, &this_zv);
+	}
 
 	object_init_ex(&fiber_zv, zend_ce_fiber);
 	zend_call_known_instance_method(zend_ce_fiber->constructor, Z_OBJ(fiber_zv), &ret, 1, &closure);
@@ -245,12 +283,25 @@ ZEND_END_ARG_INFO()
 PHP_METHOD(Promise, __construct)
 {
 	zval *executor;
+	zval resolve, reject, args[2], ret;
+	zend_object *obj;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_ZVAL(executor)
 	ZEND_PARSE_PARAMETERS_END();
 
-	raidkon_promise_start_executor(Z_OBJ_P(ZEND_THIS), executor);
+	/* Как deferred(): executor запускается сразу, без Fiber/$this. */
+	obj = Z_OBJ_P(ZEND_THIS);
+	raidkon_async_array_callable(&resolve, obj, "resolve");
+	raidkon_async_array_callable(&reject, obj, "reject");
+	ZVAL_COPY(&args[0], &resolve);
+	ZVAL_COPY(&args[1], &reject);
+	raidkon_async_call_user(executor, &ret, 2, args);
+	zval_ptr_dtor(&args[0]);
+	zval_ptr_dtor(&args[1]);
+	zval_ptr_dtor(&resolve);
+	zval_ptr_dtor(&reject);
+	zval_ptr_dtor(&ret);
 }
 
 PHP_METHOD(Promise, isPending)
@@ -498,6 +549,7 @@ void raidkon_async_promise_class_minit(void)
 
 	memcpy(&raidkon_promise_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
 	raidkon_promise_object_handlers.free_obj = raidkon_promise_free_object;
+	raidkon_promise_object_handlers.get_gc = raidkon_promise_get_gc;
 	raidkon_promise_object_handlers.offset = XtOffsetOf(raidkon_promise_obj, std);
 
 	INIT_CLASS_ENTRY(ce, RAIDKON_ASYNC_POLYFILL_NS "\\Promise", raidkon_promise_methods);

@@ -15,9 +15,17 @@ static const zend_function_entry raidkon_async_internal_functions[] = {
 
 void raidkon_promise_fiber_entry(INTERNAL_FUNCTION_PARAMETERS)
 {
-	zend_object *promise_obj = Z_OBJ_P(ZEND_THIS);
-	raidkon_promise_obj *promise = raidkon_promise_from_obj(promise_obj);
+	zend_object *promise_obj;
+	raidkon_promise_obj *promise;
 	zval resolve, reject, args[2], ret;
+
+	if (Z_TYPE_P(ZEND_THIS) != IS_OBJECT
+		|| !instanceof_function(Z_OBJCE_P(ZEND_THIS), raidkon_polyfill_promise_ce)) {
+		return;
+	}
+
+	promise_obj = Z_OBJ_P(ZEND_THIS);
+	promise = raidkon_promise_from_obj(promise_obj);
 
 	if (Z_TYPE(promise->ctor_executor) == IS_UNDEF) {
 		return;
@@ -34,8 +42,10 @@ void raidkon_promise_fiber_entry(INTERNAL_FUNCTION_PARAMETERS)
 	} zend_catch {
 		zval ex;
 		ZVAL_OBJ(&ex, EG(exception));
+		Z_ADDREF(ex);
 		zend_clear_exception();
 		raidkon_promise_reject_obj(promise_obj, &ex);
+		zval_ptr_dtor(&ex);
 	} zend_end_try();
 
 	zval_ptr_dtor(&args[0]);

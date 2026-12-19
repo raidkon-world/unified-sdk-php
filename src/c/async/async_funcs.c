@@ -30,8 +30,14 @@ ZEND_END_ARG_INFO()
 
 static void raidkon_async_timeout_fire(INTERNAL_FUNCTION_PARAMETERS)
 {
-	zend_object *promise_obj = Z_OBJ_P(ZEND_THIS);
+	zend_object *promise_obj;
 	zval ex;
+
+	if (Z_TYPE_P(ZEND_THIS) != IS_OBJECT
+		|| !instanceof_function(Z_OBJCE_P(ZEND_THIS), raidkon_polyfill_promise_ce)) {
+		return;
+	}
+	promise_obj = Z_OBJ_P(ZEND_THIS);
 
 	object_init_ex(&ex, raidkon_async_timeout_exception_ce);
 	zend_update_property_string(
@@ -126,7 +132,11 @@ PHP_FUNCTION(timeout)
 			zend_throw_exception(zend_ce_exception, "raidkon_async_timeout_fire is not registered", 0);
 			RETURN_THROWS();
 		}
-		zend_create_closure(&closure, fn, raidkon_polyfill_promise_ce, NULL, NULL);
+		{
+			zval this_zv;
+			ZVAL_OBJ(&this_zv, timeout_promise);
+			zend_create_closure(&closure, fn, raidkon_polyfill_promise_ce, raidkon_polyfill_promise_ce, &this_zv);
+		}
 		raidkon_event_loop_defer(timeout_ms, &closure);
 		zval_ptr_dtor(&closure);
 
@@ -220,7 +230,11 @@ PHP_FUNCTION(await)
 		if (promise->fulfilled) {
 			RETURN_COPY(&promise->value);
 		}
-		zend_throw_exception(Z_OBJCE(promise->reason), "await failed", 0);
+		if (Z_TYPE(promise->reason) == IS_OBJECT) {
+			zend_throw_exception(Z_OBJCE(promise->reason), "await failed", 0);
+		} else {
+			zend_throw_exception(zend_ce_exception, "await failed", 0);
+		}
 		RETURN_THROWS();
 	}
 
@@ -242,7 +256,11 @@ PHP_FUNCTION(await)
 	if (promise->fulfilled) {
 		RETURN_COPY(&promise->value);
 	}
-	zend_throw_exception(Z_OBJCE(promise->reason), "await failed", 0);
+	if (Z_TYPE(promise->reason) == IS_OBJECT) {
+		zend_throw_exception(Z_OBJCE(promise->reason), "await failed", 0);
+	} else {
+		zend_throw_exception(zend_ce_exception, "await failed", 0);
+	}
 	RETURN_THROWS();
 }
 
