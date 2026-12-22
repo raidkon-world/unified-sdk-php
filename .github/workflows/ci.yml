@@ -65,6 +65,11 @@ jobs:
 
       # Сборка в контейнерной копии: .build/ пишется в /work, а не в workspace,
       # чтобы не смешивать musl-артефакты с glibc-сборкой debian-джобы.
+      #
+      # curl-dev обязателен: без него PHP_CHECK_LIBRARY(curl, curl_easy_init)
+      # не находит libcurl, HAVE_HTTP_TRANSPORT_CURL остаётся неопределённым и
+      # fetch() из артефакта отвечает «HTTP transport requires libcurl». Из-за
+      # этого backend собирал .so сам в образе вместо того, чтобы брать артефакт.
       - name: Build
         run: |
           mkdir -p "${{ github.workspace }}/.alpine-out"
@@ -74,12 +79,18 @@ jobs:
             -w /work \
             php:8.4-cli-alpine \
             sh -eux -c '
-              apk add --no-cache $PHPIZE_DEPS bash
+              apk add --no-cache $PHPIZE_DEPS bash curl-dev
               cp -a /src/. /work/
               rm -rf /work/.alpine-out
               ./scripts/build.sh
               VERSION="$(tr -d "[:space:]" < VERSION)"
               cp -f .build/dist/raidkon_unified.so "/out/raidkon-unified.alpine-${VERSION}.so"
+              # Артефакт обязан содержать curl-транспорт: иначе потребитель
+              # (backend) вынужден собирать расширение сам, теряя пины версии.
+              if ! grep -aq curl_easy_init "/out/raidkon-unified.alpine-${VERSION}.so"; then
+                echo "alpine .so собран без libcurl-транспорта (curl-dev не найден при сборке)" >&2
+                exit 1
+              fi
               php -d "extension=/out/raidkon-unified.alpine-${VERSION}.so" \
                 -r "echo \"alpine version=\", raidkon\\unified\\version(), PHP_EOL;"
             '
