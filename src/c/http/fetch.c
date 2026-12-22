@@ -22,7 +22,12 @@ static zend_object *raidkon_http_request_from_url(zend_string *url, zend_object 
 	zval obj_zv, url_zv, options_zv, ctor_ret;
 
 	object_init_ex(&obj_zv, raidkon_http_request_ce);
-	ZVAL_STR(&url_zv, url);
+	/* url принадлежит вызывающему (fetch получил его как аргумент), поэтому
+	 * zval обязан держать собственную ссылку: ниже zval_ptr_dtor(&url_zv)
+	 * освобождает её. С ZVAL_STR() dtor уменьшал чужой refcount, и
+	 * динамическая (не интернированная) строка освобождалась, пока Request
+	 * продолжал на неё ссылаться, — затем zend_mm_heap corrupted. */
+	ZVAL_STR_COPY(&url_zv, url);
 
 	if (options) {
 		/* Временный InitOptions из fetch($url, new InitOptions()) нельзя отпускать здесь. */
