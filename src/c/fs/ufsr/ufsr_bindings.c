@@ -933,7 +933,9 @@ static void raidkon_ufsr_pack_session_free_obj(zend_object *obj)
 
 	zend_hash_destroy(&s->staged);
 	zend_object_std_dtor(obj);
-	efree(s);
+	// efree(s) не вызывается: объект выделен ecalloc и освобождается
+	// обработчиком std_dtor. Повторный efree — двойное освобождение, из-за
+	// которого Zend падал с zend_mm_heap corrupted в stopBuffering.
 }
 
 static zend_object *raidkon_ufsr_pack_session_create_obj(zend_class_entry *ce)

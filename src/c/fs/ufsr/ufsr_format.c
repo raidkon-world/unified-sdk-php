@@ -545,6 +545,30 @@ int raidkon_ufsr_page_header_size(int page_type, const raidkon_ufsr_clusters_t *
 	return 1 + type_bytes + 8;
 }
 
+// raidkon_ufsr_page_read_depth — page_read с защитой от циклов цепочки.
+//
+// Continuation-страница хранит chain_start, и обычный разбор идёт рекурсией:
+// цепочка «хвост → начало». В корректном образе глубина равна 1 — начало
+// цепочки не continuation. В повреждённом (или записанном другим кодом)
+// образе chain_start может указывать на continuation снова, и рекурсия
+// уходит в бесконечность: стек кончается, PHP падает с SIGSEGV в getContent.
+//
+// Поэтому глубина ограничена, а повторное смещение в текущей цепочке —
+// ошибка чтения, а не повод рекурсировать дальше.
+#define RAIDKON_UFSR_PAGE_CHAIN_MAX_DEPTH 8
+
+static bool raidkon_ufsr_page_read_depth(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t page_offset,
+	int chain_page_type,
+	int chain_cluster_type,
+	raidkon_ufsr_page_view_t *out,
+	int depth,
+	uint64_t *seen,
+	int seen_count
+);
+
 bool raidkon_ufsr_page_read(
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_clusters_t *clusters,
@@ -554,6 +578,34 @@ bool raidkon_ufsr_page_read(
 	raidkon_ufsr_page_view_t *out
 )
 {
+	uint64_t seen[RAIDKON_UFSR_PAGE_CHAIN_MAX_DEPTH];
+
+	return raidkon_ufsr_page_read_depth(
+		img, clusters, page_offset, chain_page_type, chain_cluster_type, out, 0, seen, 0
+	);
+}
+
+static bool raidkon_ufsr_page_read_depth(
+	raidkon_ufsr_image_object *img,
+	const raidkon_ufsr_clusters_t *clusters,
+	uint64_t page_offset,
+	int chain_page_type,
+	int chain_cluster_type,
+	raidkon_ufsr_page_view_t *out,
+	int depth,
+	uint64_t *seen,
+	int seen_count
+)
+{
+	if (depth >= RAIDKON_UFSR_PAGE_CHAIN_MAX_DEPTH) {
+		return 0;
+	}
+	for (int i = 0; i < seen_count; i++) {
+		if (seen[i] == page_offset) {
+			return 0;
+		}
+	}
+	seen[seen_count++] = page_offset;
 	zend_string *flags_bytes;
 	uint8_t flags;
 
@@ -573,7 +625,10 @@ bool raidkon_ufsr_page_read(
 		raidkon_ufsr_page_view_t chain;
 
 		zend_string_release(header);
-		if (!raidkon_ufsr_page_read(img, clusters, chain_start, chain_page_type, chain_cluster_type, &chain)) {
+		if (!raidkon_ufsr_page_read_depth(
+			img, clusters, chain_start, chain_page_type, chain_cluster_type,
+			&chain, depth + 1, seen, seen_count
+		)) {
 			return 0;
 		}
 		out->page_offset = (uint64_t) page_offset;
