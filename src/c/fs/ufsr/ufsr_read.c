@@ -386,18 +386,22 @@ static bool raidkon_ufsr_resolve_via_index(
 	return 1;
 }
 
-static void raidkon_ufsr_path_invalidate_index(
-	raidkon_ufsr_image_object *img,
-	raidkon_ufsr_superblock_t *superblock,
-	bool *index_trusted,
-	bool allow_write
-)
+// raidkon_ufsr_path_invalidate_index — забыть доверие к индексу в памяти.
+//
+// Промах поиска через индекс означает «этого пути в индексе нет», а не
+// «индекс невалиден»: он построен по одному снимку дерева, и пути, добавленные
+// после (например, putContent при упаковке), в нём отсутствуют. Прежняя
+// версия вдобавок обнуляла index_page_offset в суперблоке — то есть стирала
+// индекс на диске. Упаковщик вызывает putContent после initRegistryFiles, и
+// первый же промах оставлял собранный бандл без индекса вовсе: чтение шло
+// обходом дерева, а часть страниц отдавалась нулями (PHP выводил их как текст).
+//
+// Поэтому параметры img/superblock/allow_write больше не нужны: функция
+// только снимает флаг в памяти. Индекс на диске остаётся — неполный, но
+// валидный для тех путей, что в нём есть; промах ведёт в обход дерева.
+static void raidkon_ufsr_path_invalidate_index(bool *index_trusted)
 {
 	*index_trusted = 0;
-	if (allow_write && superblock->index_page_offset != 0) {
-		superblock->index_page_offset = 0;
-		raidkon_ufsr_superblock_write(img, superblock);
-	}
 }
 
 void raidkon_ufsr_resolved_entry_free(raidkon_ufsr_resolved_entry_t *entry)
@@ -459,7 +463,7 @@ bool raidkon_ufsr_path_resolve(
 
 			return 1;
 		}
-		raidkon_ufsr_path_invalidate_index(img, superblock, index_trusted, allow_write);
+		raidkon_ufsr_path_invalidate_index(index_trusted);
 	}
 
 	if (!raidkon_ufsr_resolve_tree(img, superblock, clusters, norm, out)) {
