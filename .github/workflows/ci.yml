@@ -101,12 +101,13 @@ jobs:
           name: raidkon-unified-alpine-${{ steps.version.outputs.version }}
           path: raidkon-unified.alpine-${{ steps.version.outputs.version }}.so
 
-  # UfsrFsTest падает с "zend_mm_heap corrupted" на putContent + reopen —
-  # тот же класс, что multipage write в Go-порте и UFSR v2 в TS.
-  known-issues:
-    name: ufsr suite (informational)
+  # Полный набор UFSR. Раньше был informational: UfsrFsTest падал с
+  # "zend_mm_heap corrupted" на putContent + reopen. Дефекты памяти и логики
+  # исправлены в 0.1.6 (619 сценариев, 0 провалов), поэтому провал сьюта
+  # теперь валит сборку — иначе регрессия снова уедет в релиз незамеченной.
+  ufsr-suite:
+    name: ufsr suite
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -124,10 +125,7 @@ jobs:
               EXT_DIR="$(php-config --extension-dir)"
               cp -f .build/dist/raidkon_unified.so "${EXT_DIR}/"
               echo extension=raidkon_unified > /usr/local/etc/php/conf.d/raidkon_unified.ini
-              php tests/ufsr/run-tests.php || {
-                echo "::warning::UfsrFsTest fails with zend_mm_heap corrupted (known issue)"
-                exit 0
-              }
+              php tests/ufsr/run-tests.php
             '
 
   release:
