@@ -564,7 +564,20 @@ static bool raidkon_ufsr_acquire_freelist_lock(
 			usleep((useconds_t)(50000 * (1 << (i < 6 ? i : 6))));
 			continue;
 		}
-		size = php_stream_tell(fh);
+		// Реальный размер файла, а не позиция в потоке: после открытия в
+		// "c+b" позиция всегда 0, и проверка «диапазон уже занят» не
+		// срабатывала. Из-за этого каждый вызов allocate отдавал одно и то
+		// же смещение — страницы цепочки писались поверх друг друга, и
+		// файл больше страницы читался как пустой.
+		{
+			php_stream_statbuf ss;
+
+			if (php_stream_stat(fh, &ss) == 0) {
+				size = (zend_off_t) ss.sb.st_size;
+			} else {
+				size = 0;
+			}
+		}
 		if (size > 0) {
 			php_stream_lock(fh, LOCK_UN);
 			php_stream_close(fh);
@@ -676,7 +689,35 @@ static uint64_t raidkon_ufsr_freelist_try_allocate(
 		}
 		{
 			uint64_t result = ranges[i].start;
+			uint64_t taken_end = result + (uint64_t) need_bytes;
 
+			// Диапазон отдаётся вызывающему — значит он больше не свободен.
+			// Раньше список не менялся: учёт занятости держался на
+			// sidecar-локах, а их удаляет sidecar_cleanup_locks после каждой
+			// мутации. В результате каждый allocate внутри одной пачки
+			// страниц отдавал одно и то же смещение: страницы цепочки
+			// писались поверх друг друга, и файл больше страницы читался
+			// как пустой.
+			//
+			// Хвост диапазона возвращается в список, если он остался.
+			if (taken_end < ranges[i].end) {
+				ranges[i].start = taken_end;
+			} else {
+				for (int k = i; k + 1 < range_count; k++) {
+					ranges[k] = ranges[k + 1];
+				}
+				range_count--;
+			}
+			if (!raidkon_ufsr_freelist_write_ranges(img, clusters, list_offset, ranges, range_count)) {
+				if (ranges) {
+					efree(ranges);
+				}
+				if (reserved) {
+					efree(reserved);
+				}
+
+				return 0;
+			}
 			if (ranges) {
 				efree(ranges);
 			}

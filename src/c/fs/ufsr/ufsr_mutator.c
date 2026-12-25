@@ -50,7 +50,13 @@ static void raidkon_ufsr_mutator_refresh(raidkon_ufsr_image_mutator_object *m)
 	raidkon_ufsr_clusters_from_image(m->image, &m->superblock, &m->clusters);
 }
 
-static void raidkon_ufsr_mutator_init_stack(
+// raidkon_ufsr_mutator_init_stack — заполнить мутатор и разобрать clusters.
+//
+// Возвращает false, если clusters не прочитались. Раньше результат
+// игнорировался: при неудаче (короткое чтение, битый clusters_length)
+// m.clusters оставался обнулённым, и первый же clusters_page_size_bytes
+// разыменовывал NULL — SIGSEGV на unlink после putContent.
+static bool raidkon_ufsr_mutator_init_stack(
 	raidkon_ufsr_image_mutator_object *m,
 	raidkon_ufsr_image_object *img,
 	const raidkon_ufsr_superblock_t *sb
@@ -59,7 +65,8 @@ static void raidkon_ufsr_mutator_init_stack(
 	memset(m, 0, sizeof(*m));
 	m->image = img;
 	m->superblock = *sb;
-	raidkon_ufsr_clusters_from_image(img, &m->superblock, &m->clusters);
+
+	return raidkon_ufsr_clusters_from_image(img, &m->superblock, &m->clusters);
 }
 
 static void raidkon_ufsr_mutator_deinit_stack(raidkon_ufsr_image_mutator_object *m)
@@ -283,7 +290,9 @@ bool raidkon_ufsr_mutator_write_file_content(
 	} ctx = { (raidkon_ufsr_resolved_entry_t *) entry, data, len };
 
 	(void) clusters;
-	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	if (!raidkon_ufsr_mutator_init_stack(&m, img, sb)) {
+		return 0;
+	}
 
 	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_write_file_content_impl, &ctx)) {
 		raidkon_ufsr_mutator_deinit_stack(&m);
@@ -350,7 +359,9 @@ bool raidkon_ufsr_mutator_delete_entry(
 	} ctx = { internal_path, (raidkon_ufsr_resolved_entry_t *) entry };
 
 	(void) clusters;
-	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	if (!raidkon_ufsr_mutator_init_stack(&m, img, sb)) {
+		return 0;
+	}
 
 	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_delete_entry_impl, &ctx)) {
 		raidkon_ufsr_mutator_deinit_stack(&m);
@@ -434,7 +445,9 @@ bool raidkon_ufsr_mutator_ensure_directory(
 	} ctx = { internal_path, mode, uid, gid, recursive };
 
 	(void) clusters;
-	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	if (!raidkon_ufsr_mutator_init_stack(&m, img, sb)) {
+		return 0;
+	}
 
 	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_ensure_directory_impl, &ctx)) {
 		raidkon_ufsr_mutator_deinit_stack(&m);
@@ -495,7 +508,9 @@ bool raidkon_ufsr_mutator_mutate_metadata(
 	};
 
 	(void) clusters;
-	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	if (!raidkon_ufsr_mutator_init_stack(&m, img, sb)) {
+		return 0;
+	}
 
 	if (!raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_mutate_metadata_impl, &ctx)) {
 		raidkon_ufsr_mutator_deinit_stack(&m);
@@ -548,7 +563,9 @@ bool raidkon_ufsr_mutator_create_entry_exported(
 	bool ok;
 
 	(void) clusters;
-	raidkon_ufsr_mutator_init_stack(&m, img, sb);
+	if (!raidkon_ufsr_mutator_init_stack(&m, img, sb)) {
+		return 0;
+	}
 	ok = raidkon_ufsr_mutator_with_lock(&m, raidkon_ufsr_mutator_create_entry_wrapper, &ctx);
 	if (ok) {
 		*sb = m.superblock;

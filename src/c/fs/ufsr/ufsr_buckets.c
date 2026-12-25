@@ -61,6 +61,11 @@ static raidkon_ufsr_blob_chunks_t raidkon_ufsr_split_blob(const char *blob, size
 		size_t take = blob_len - pos;
 		int limit = out.count == 0 ? first_cap : cont_cap;
 
+		if (limit <= 0) {
+			// Некуда делить: без этого take = 0, pos не растёт — цикл
+			// не заканчивается и память кончается.
+			break;
+		}
 		if ((int) take > limit) {
 			take = (size_t) limit;
 		}
@@ -501,6 +506,14 @@ bool raidkon_ufsr_buckets_write_all(
 {
 	raidkon_ufsr_page_view_t first_page;
 	smart_str blob = {0};
+	// chunks не инициализировалась: если split_blob не дошёл до присваивания
+	// (или вернул раньше), need_pages читался из мусора стека, и следующий
+	// цикл падал на NULL+0x10.
+	raidkon_ufsr_blob_chunks_t chunks = {NULL, NULL, 0};
+
+	if (!img || !clusters || !superblock || !buckets) {
+		return 0;
+	}
 	zend_string *header_prefix;
 	uint64_t *old_continuations = NULL;
 	int old_count = 0;
@@ -511,7 +524,6 @@ bool raidkon_ufsr_buckets_write_all(
 	int cont_header;
 	int first_cap;
 	int cont_cap;
-	raidkon_ufsr_blob_chunks_t chunks;
 	uint64_t *offsets = NULL;
 	int offset_count = 0;
 	int offset_cap = 4;
@@ -544,6 +556,17 @@ bool raidkon_ufsr_buckets_write_all(
 	cont_header = raidkon_ufsr_page_header_size(page_type, clusters, true);
 	first_cap = page_size - header_size - RAIDKON_UFSR_INDEX_HEADER_SIZE;
 	cont_cap = page_size - cont_header;
+	// Отрицательная ёмкость означает, что заголовок страницы не помещается в
+	// неё: разбивать некуда. Раньше это давало take = 0 и бесконечный цикл в
+	// split_blob — аллокации до OOM и падение.
+	if (first_cap <= 0 || cont_cap <= 0) {
+		smart_str_free(&blob);
+		if (old_continuations) {
+			efree(old_continuations);
+		}
+
+		return 0;
+	}
 	chunks = raidkon_ufsr_split_blob(ZSTR_VAL(blob.s), ZSTR_LEN(blob.s), first_cap, cont_cap);
 	need_pages = chunks.count;
 	have_pages = 1 + old_count;
@@ -556,6 +579,12 @@ bool raidkon_ufsr_buckets_write_all(
 		raidkon_ufsr_page_view_t last_page;
 
 		for (i = 1; i < have_pages; i++) {
+			// have_pages = 1 + old_count, но old_continuations заполняется
+			// только при успехе collect_continuation_offsets. Без проверки
+			// читается NULL[i-1].
+			if (!old_continuations || i - 1 >= old_count) {
+				goto fail;
+			}
 			if (offset_count >= offset_cap) {
 				offset_cap *= 2;
 				offsets = erealloc(offsets, offset_cap * sizeof(uint64_t));

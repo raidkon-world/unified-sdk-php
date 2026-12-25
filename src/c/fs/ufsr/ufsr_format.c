@@ -157,18 +157,33 @@ zend_string *raidkon_ufsr_clusters_serialize(const raidkon_ufsr_clusters_t *clus
 	return out;
 }
 
+// Обе функции вызываются из разбора страниц, где clusters приходит из
+// мутатора. Если clusters_from_image не разобрал строку, структура нулевая,
+// а указатель на неё может быть и NULL — без проверки это разыменование
+// NULL в page_header_size, что давало SIGSEGV на unlink после putContent.
 int raidkon_ufsr_clusters_dir_type_bytes(const raidkon_ufsr_clusters_t *c)
 {
+	if (!c) {
+		return 0;
+	}
+
 	return (c->dun_bits + 7) / 8;
 }
 
 int raidkon_ufsr_clusters_file_type_bytes(const raidkon_ufsr_clusters_t *c)
 {
+	if (!c) {
+		return 0;
+	}
+
 	return (c->fun_bits + 7) / 8;
 }
 
 int raidkon_ufsr_clusters_page_size_bytes(const raidkon_ufsr_clusters_t *c, int page_type, int cluster_type)
 {
+	if (!c) {
+		return 0;
+	}
 	int *sizes = c->file_sizes_kib;
 	int count = c->file_count;
 
@@ -658,6 +673,13 @@ static bool raidkon_ufsr_page_read_depth(
 	int page_size = raidkon_ufsr_clusters_page_size_bytes(clusters, page_type, cluster_type);
 
 	zend_string_release(header);
+	// Короткое чтение заголовка или невалидный cluster_type дают page_size = 0.
+	// Дальше content_size стал бы отрицательным, а вызывающий (buckets_write_all,
+	// payload_read_range) работал бы с page_type из мусора и падал на NULL.
+	// Страница без валидного размера — это ошибка чтения, а не пустая страница.
+	if (page_size <= 0 || page_size <= header_size) {
+		return 0;
+	}
 	out->page_offset = page_offset;
 	out->page_type = page_type;
 	out->cluster_type = cluster_type;
