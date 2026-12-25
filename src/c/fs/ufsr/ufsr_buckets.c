@@ -567,7 +567,15 @@ bool raidkon_ufsr_buckets_write_all(
 
 		return 0;
 	}
-	chunks = raidkon_ufsr_split_blob(ZSTR_VAL(blob.s), ZSTR_LEN(blob.s), first_cap, cont_cap);
+	// Пустой индекс: удалили последнюю запись, и bucket_count == 0. Тогда
+	// smart_str_0 не создаёт строку — blob.s остаётся NULL, а ZSTR_VAL(NULL)
+	// разыменовывает NULL (поле val на смещении 0x10). Отсюда SIGSEGV в
+	// unlink последнего файла.
+	chunks = raidkon_ufsr_split_blob(
+		blob.s ? ZSTR_VAL(blob.s) : "",
+		blob.s ? ZSTR_LEN(blob.s) : 0,
+		first_cap, cont_cap
+	);
 	need_pages = chunks.count;
 	have_pages = 1 + old_count;
 

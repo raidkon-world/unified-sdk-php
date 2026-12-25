@@ -1013,15 +1013,24 @@ static bool raidkon_ufsr_fs_write_mode_append(zval *option)
 	if (!instanceof_function(Z_OBJCE_P(option), raidkon_fs_write_option_ce)) {
 		return 0;
 	}
-	ZVAL_UNDEF(&mode_zv);
-	if (zend_call_method_with_0_params(
-		Z_OBJ_P(option), raidkon_fs_write_option_ce, NULL, "getMode", &mode_zv
-	) != SUCCESS || EG(exception)) {
-		if (Z_TYPE(mode_zv) != IS_UNDEF) {
-			zval_ptr_dtor(&mode_zv);
+	// Читаем свойство mode напрямую, а не через getMode().
+	//
+	// zend_call_method_with_0_params на повторном вызове с тем же
+	// class_entry возвращал SUCCESS, но mode_zv оставался UNINITIALIZED —
+	// режим определялся верно только когда функция вызывалась дважды подряд
+	// (первый вызов в проверке, второй в ветке). Прямое чтение свойства
+	// убирает зависимость от кеша методов.
+	{
+		zval rv;
+
+		ZVAL_UNDEF(&mode_zv);
+		zval *prop = zend_read_property(
+			Z_OBJCE_P(option), Z_OBJ_P(option), "mode", sizeof("mode") - 1, 1, &rv
+		);
+		if (!prop || Z_TYPE_P(prop) != IS_OBJECT) {
+			return 0;
 		}
-		zend_clear_exception();
-		return 0;
+		ZVAL_COPY(&mode_zv, prop);
 	}
 	if (Z_TYPE(mode_zv) != IS_OBJECT || Z_OBJ(mode_zv)->ce != raidkon_fs_write_mode_ce) {
 		zval_ptr_dtor(&mode_zv);
