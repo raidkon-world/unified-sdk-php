@@ -958,6 +958,10 @@ int raidkon_ufsr_fs_put_content_internal(
 	if (!img) {
 		return -1;
 	}
+	// Обнуляем перед resolve: он возвращает 0, не заполняя структуру, а
+	// resolved_entry_free читает internal_path и symlink_target. Мусорные
+	// указатели в них — это release чужой памяти (zend_mm_heap corrupted).
+	memset(&entry, 0, sizeof(entry));
 	if (raidkon_ufsr_fs_resolve(fs, internal, &entry)) {
 		if (entry.type == RAIDKON_UFSR_CHILD_TYPE_DIR) {
 			raidkon_ufsr_resolved_entry_free(&entry);

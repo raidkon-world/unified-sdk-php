@@ -305,7 +305,12 @@ static int raidkon_ufsr_sidecar_reserved_prefixes_ranges(
 	zend_string_release(base);
 
 	ZVAL_STRING(&func, "glob");
+	// Строку из smart_str отдаём zval-у и обнуляем указатель smart_str:
+	// иначе её освобождают дважды — zval_ptr_dtor(&pattern_zv) и
+	// smart_str_free(&pattern). Это use-after-free, из-за которого Zend
+	// падал с zend_mm_heap corrupted на записи файла больше страницы.
 	ZVAL_STR(&pattern_zv, pattern.s);
+	pattern.s = NULL;
 	ZVAL_UNDEF(&ret);
 	if (call_user_function(CG(function_table), NULL, &func, &ret, 1, &pattern_zv) != SUCCESS || Z_TYPE(ret) != IS_ARRAY) {
 		zval_ptr_dtor(&func);
@@ -375,7 +380,9 @@ static int raidkon_ufsr_sidecar_reserved_prefixes_ranges(
 	zval_ptr_dtor(&func);
 	zval_ptr_dtor(&pattern_zv);
 	smart_str_free(&pattern);
-	zval_ptr_dtor(&ret);
+	if (Z_TYPE(ret) != IS_UNDEF) {
+		zval_ptr_dtor(&ret);
+	}
 	*out = reserved;
 	*out_count = count;
 

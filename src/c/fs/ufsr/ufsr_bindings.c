@@ -910,17 +910,19 @@ static const zend_function_entry raidkon_ufsr_page_layout_methods[] = {
 };
 
 /* PackSession */
+//
+// get_gc отдаёт корни сборщику мусора. Буфер gc_data — фиксированного размера
+// (Zend даёт 8 слотов), поэтому складывать туда все staged-значения нельзя:
+// при записи файла больше страницы их становится больше, и запись уходит за
+// границу буфера. Стек затирался, и PHP падал с zend_mm_heap corrupted в
+// stopBuffering — до исправления это выглядело как дефект записи.
+//
+// В staged лежат только строки (ZVAL_STR_COPY в putContent), а не объекты:
+// сборщику мусора здесь отдавать нечего. Пустой ответ — не «забыли», а
+// точный: у сессии нет ссылок на объекты, которые надо обойти.
 static HashTable *raidkon_ufsr_pack_session_get_gc(zend_object *object, zval **gc_data, int *gc_count)
 {
-	raidkon_ufsr_pack_session_object *s = raidkon_ufsr_pack_session_from_obj(object);
-	zend_string *key;
-	zval *val;
-	int count = 0;
-
-	ZEND_HASH_FOREACH_STR_KEY_VAL(&s->staged, key, val) {
-		gc_data[count++] = val;
-	} ZEND_HASH_FOREACH_END();
-	*gc_count = count;
+	*gc_count = 0;
 
 	return NULL;
 }
