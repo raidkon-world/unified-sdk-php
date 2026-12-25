@@ -424,6 +424,11 @@ PHP_METHOD(raidkon_ufsr_fs, setChmod)
 		Z_PARAM_LONG(permissions)
 	ZEND_PARSE_PARAMETERS_END();
 
+	// Read-only образ: операция недоступна, и контракт возвращает null,
+	// а не false — false означал бы «попробовали и не вышло».
+	if (!fs->allow_write) {
+		RETURN_NULL();
+	}
 	if (!raidkon_ufsr_fs_mutate_attr(fs, path, (int) permissions & 07777, -1, -1, -1, -1)) {
 		RETURN_FALSE;
 	}
@@ -433,15 +438,24 @@ PHP_METHOD(raidkon_ufsr_fs, setChmod)
 PHP_METHOD(raidkon_ufsr_fs, setChown)
 {
 	zend_string *path;
-	zend_long user;
+	zval *user_zv;
 	raidkon_ufsr_fs_object *fs = raidkon_ufsr_fs_from_obj(Z_OBJ_P(getThis()));
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
 		Z_PARAM_STR(path)
-		Z_PARAM_LONG(user)
+		// Принимаем любой тип: нечисловое имя пользователя — не ошибка
+		// вызова, а отказ операции. С Z_PARAM_LONG PHP бросал TypeError на
+		// setChown($path, 'root'), а вызывающий ждёт false.
+		Z_PARAM_ZVAL(user_zv)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (!raidkon_ufsr_fs_mutate_attr(fs, path, -1, (int) user, -1, -1, -1)) {
+	if (!fs->allow_write) {
+		RETURN_NULL();
+	}
+	if (!user_zv || Z_TYPE_P(user_zv) != IS_LONG) {
+		RETURN_FALSE;
+	}
+	if (!raidkon_ufsr_fs_mutate_attr(fs, path, -1, (int) Z_LVAL_P(user_zv), -1, -1, -1)) {
 		RETURN_FALSE;
 	}
 	RETURN_TRUE;
@@ -450,15 +464,23 @@ PHP_METHOD(raidkon_ufsr_fs, setChown)
 PHP_METHOD(raidkon_ufsr_fs, setChgrp)
 {
 	zend_string *path;
-	zend_long group;
+	zval *group_zv;
 	raidkon_ufsr_fs_object *fs = raidkon_ufsr_fs_from_obj(Z_OBJ_P(getThis()));
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
 		Z_PARAM_STR(path)
-		Z_PARAM_LONG(group)
+		// Как и setChown: нечисловая группа — отказ операции (false), а не
+		// TypeError.
+		Z_PARAM_ZVAL(group_zv)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (!raidkon_ufsr_fs_mutate_attr(fs, path, -1, -1, (int) group, -1, -1)) {
+	if (!fs->allow_write) {
+		RETURN_NULL();
+	}
+	if (!group_zv || Z_TYPE_P(group_zv) != IS_LONG) {
+		RETURN_FALSE;
+	}
+	if (!raidkon_ufsr_fs_mutate_attr(fs, path, -1, -1, (int) Z_LVAL_P(group_zv), -1, -1)) {
 		RETURN_FALSE;
 	}
 	RETURN_TRUE;
@@ -492,10 +514,11 @@ PHP_METHOD(raidkon_ufsr_fs, touch)
 	atime_ns = atime >= 0 ? atime : (mtime >= 0 ? mtime : (zend_long) time(NULL));
 	if (!raidkon_ufsr_fs_resolve(fs, internal, &entry)) {
 		img = raidkon_ufsr_fs_image(fs);
-		if (!raidkon_ufsr_mutator_ensure_directory(img, &fs->superblock, &fs->clusters, internal, 0755, 0, 0, 1)) {
-			zend_string_release(internal);
-			RETURN_FALSE;
-		}
+		// ensure_directory здесь вызывать нельзя: он создаёт КАТАЛОГ с именем
+		// файла, и следующий put_content_internal писал бы в каталог —
+		// возвращал -1, и touch на новом файле отдавал false. Файл создаёт
+		// сам put_content_internal (ветка create_entry).
+		(void) img;
 		if (raidkon_ufsr_fs_put_content_internal(fs, internal, "", 0) < 0) {
 			zend_string_release(internal);
 			RETURN_FALSE;
@@ -620,6 +643,12 @@ PHP_METHOD(raidkon_ufsr_fs, rmdir)
 	}
 	img = raidkon_ufsr_fs_image(fs);
 	if (!raidkon_ufsr_mutator_delete_entry(img, &fs->superblock, &fs->clusters, internal, &entry)) {
+		// Непустой каталог — не исключение для вызывающего, а отказ:
+		// контракт rmdir возвращает false. Мутатор бросает ENOTEMPTY как
+		// RuntimeException, поэтому исключение снимаем здесь.
+		if (EG(exception)) {
+			zend_clear_exception();
+		}
 		raidkon_ufsr_resolved_entry_free(&entry);
 		zend_string_release(internal);
 		RETURN_FALSE;
@@ -701,7 +730,7 @@ PHP_METHOD(raidkon_ufsr_fs, copyTo)
 	zend_string *src_internal, *dst_internal;
 	raidkon_ufsr_resolved_entry_t src;
 	raidkon_ufsr_image_object *img;
-	zval copy_arg, copy_ret;
+	zval copy_arg, copy_ret, content_arg;
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
 		Z_PARAM_STR(path)
@@ -759,6 +788,10 @@ PHP_METHOD(raidkon_ufsr_fs, copyTo)
 		zend_string *content = raidkon_ufsr_payload_read(img, &fs->clusters, src.content_offset, (int) src.size);
 		raidkon_ufsr_resolved_entry_t dst;
 
+		// Обнуляем: resolve возвращает 0, не заполняя структуру, а
+		// resolved_entry_free читает internal_path и symlink_target —
+		// мусорные указатели дают release чужой памяти.
+		memset(&dst, 0, sizeof(dst));
 		if (raidkon_ufsr_fs_resolve(fs, dst_internal, &dst) && dst.type != RAIDKON_UFSR_CHILD_TYPE_FILE) {
 			raidkon_ufsr_resolved_entry_free(&dst);
 			raidkon_ufsr_resolved_entry_free(&src);
@@ -767,12 +800,26 @@ PHP_METHOD(raidkon_ufsr_fs, copyTo)
 			zend_string_release(dst_internal);
 			RETURN_FALSE;
 		}
+		memset(&dst, 0, sizeof(dst));
 		if (raidkon_ufsr_fs_resolve(fs, dst_internal, &dst)) {
 			raidkon_ufsr_resolved_entry_free(&dst);
 		}
 		ZVAL_STR_COPY(&copy_arg, destination);
-		ZVAL_STR(&copy_ret, content);
-		zend_call_method_with_2_params(Z_OBJ_P(getThis()), raidkon_ufsr_fs_ce, NULL, "putContent", return_value, &copy_arg, &copy_ret);
+		// ZVAL_STR_COPY, а не ZVAL_STR: content освобождается ниже, и
+		// zval_ptr_dtor для content_arg освободил бы её повторно.
+		ZVAL_STR_COPY(&content_arg, content);
+		// copyTo возвращает bool, а не длину записи: putContent отдаёт число
+		// записанных байт, и для пустого файла это 0 — вызывающий принимал
+		// его за false (тест ждёт true).
+		ZVAL_UNDEF(&copy_ret);
+		zend_call_method_with_2_params(
+			Z_OBJ_P(getThis()), raidkon_ufsr_fs_ce, NULL, "putContent", &copy_ret, &copy_arg, &content_arg
+		);
+		RETVAL_BOOL(Z_TYPE(copy_ret) == IS_LONG && Z_LVAL(copy_ret) >= 0);
+		if (Z_TYPE(copy_ret) != IS_UNDEF) {
+			zval_ptr_dtor(&copy_ret);
+		}
+		zval_ptr_dtor(&content_arg);
 		zend_string_release(content);
 		zval_ptr_dtor(&copy_arg);
 	}
@@ -1391,9 +1438,31 @@ PHP_METHOD(raidkon_ufsr_fs, getInfo)
 		raidkon_ufsr_fs_throw_not_found();
 		RETURN_THROWS();
 	}
-	ZVAL_STR(&path_zv, path);
+	// EntityInfo::getPath() возвращает PathInterface, а не строку:
+	// тест вызывает getPath()->getInfo()->getBasename(). Раньше здесь
+	// передавалась строка, и getInfo() на ней падал с «Call to a member
+	// function getInfo() on string».
+	{
+		zend_function *of_fn = zend_hash_str_find_ptr(
+			&raidkon_fs_path_ce->function_table, "of", sizeof("of") - 1
+		);
+
+		if (of_fn) {
+			zval raw_zv;
+
+			ZVAL_STR_COPY(&raw_zv, path);
+			ZVAL_UNDEF(&path_zv);
+			zend_call_known_function(
+				of_fn, NULL, raidkon_fs_path_ce, &path_zv, 1, &raw_zv, NULL
+			);
+			zval_ptr_dtor(&raw_zv);
+		} else {
+			ZVAL_STR_COPY(&path_zv, path);
+		}
+	}
 	raidkon_ufsr_bindings_resolved_to_zval(&entry, &entry_zv);
 	raidkon_ufsr_entity_info_create_zval(&path_zv, &entry_zv, entry.symlink_target, fs->allow_write, return_value);
+	zval_ptr_dtor(&path_zv);
 	zval_ptr_dtor(&entry_zv);
 	raidkon_ufsr_resolved_entry_free(&entry);
 	zend_string_release(internal);
@@ -1573,9 +1642,13 @@ PHP_METHOD(raidkon_ufsr_fs, stopBuffering)
 	} ZEND_HASH_FOREACH_END();
 
 	if (item_count > 1) {
-		zend_sort(
+		// qsort, а не zend_sort: последний требует необязательный swap-колбэк,
+		// и с NULL на массиве больше 1 элемента уходит в zend_insert_sort,
+		// который вызывает NULL как функцию — SIGSEGV на stopBuffering при
+		// 12 файлах в буфере. Компаратор уже совместим с qsort.
+		qsort(
 			items, (size_t) item_count, sizeof(*items),
-			raidkon_ufsr_pack_session_staged_path_compare, NULL
+			raidkon_ufsr_pack_session_staged_path_compare
 		);
 	}
 	for (i = 0; i < item_count; i++) {
@@ -1624,6 +1697,10 @@ PHP_METHOD(raidkon_ufsr_fs, open)
 	stream->mode = zend_string_copy(mode);
 	stream->uri = zend_string_copy(path);
 	stream->native_io = 1;
+	// Режим 'a' дописывает, а не перезаписывает. Поле ставится здесь, а не
+	// только в raidkon_ufsr_cs_new_object: open создаёт объект через
+	// object_init_ex и конструктор не проходит.
+	stream->append_mode = strchr(ZSTR_VAL(mode), 'a') != NULL;
 	ZVAL_OBJ_COPY(&stream->owner_fs, Z_OBJ_P(getThis()));
 	stream->owner_path = zend_string_copy(path);
 	if (have_entry) {
@@ -1633,7 +1710,11 @@ PHP_METHOD(raidkon_ufsr_fs, open)
 		if (strchr(ZSTR_VAL(mode), 'w') && !strchr(ZSTR_VAL(mode), 'a')) {
 			stream->size = 0;
 			stream->write_buffer = ZSTR_EMPTY_ALLOC();
-		} else if (strchr(ZSTR_VAL(mode), 'r') || strchr(ZSTR_VAL(mode), '+')) {
+		} else {
+			// Буфер нужен и для 'a': append дописывает к текущему содержимому,
+			// а без буфера терял его (write_buffer пуст — в файл уходили только
+			// новые байты). Раньше условие требовало 'r' или '+', и режим 'a'
+			// оставался с пустым буфером.
 			stream->write_buffer = raidkon_ufsr_payload_read(img, &fs->clusters, entry.content_offset, (int) entry.size);
 			stream->size = (int) ZSTR_LEN(stream->write_buffer);
 		}

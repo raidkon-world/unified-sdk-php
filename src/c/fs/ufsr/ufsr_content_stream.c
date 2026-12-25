@@ -86,6 +86,15 @@ ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_readOnly, 0, 4, r
 	ZEND_ARG_TYPE_INFO(0, uri, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_backing, 0, 4, raidkon\\unified\\fs\\provider\\ufsr\\ContentStream, 0)
+	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
+	ZEND_ARG_CALLABLE_INFO(0, readRange, 0)
+	ZEND_ARG_TYPE_INFO(0, mode, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, uri, IS_STRING, 0)
+	ZEND_ARG_CALLABLE_INFO(0, persist, 1)
+	ZEND_ARG_CALLABLE_INFO(0, persistAppend, 1)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_raidkon_ufsr_cs_readWrite, 0, 5, raidkon\\unified\\fs\\provider\\ufsr\\ContentStream, 0)
 	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
 	ZEND_ARG_CALLABLE_INFO(0, readRange, 0)
@@ -187,6 +196,42 @@ PHP_METHOD(raidkon_ufsr_content_stream, readWrite)
 	}
 }
 
+// ContentStream::backing — поток поверх внешнего источника через readRange.
+//
+// Отличие от readWrite: persist и persistAppend опциональны (могут быть null),
+// а содержимое подтягивается лениво при первом seek — тест ждёт, что readRange
+// не вызывается ни при создании, ни при append-записи, и ровно один раз
+// после seek(0). read() уже умеет работать через backing_cache.
+PHP_METHOD(raidkon_ufsr_content_stream, backing)
+{
+	zend_long size;
+	zval *read_range, *persist = NULL, *persist_append = NULL;
+	zend_string *mode, *uri;
+	raidkon_ufsr_content_stream_object *s;
+
+	ZEND_PARSE_PARAMETERS_START(4, 6)
+		Z_PARAM_LONG(size)
+		Z_PARAM_ZVAL(read_range)
+		Z_PARAM_STR(mode)
+		Z_PARAM_STR(uri)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL_OR_NULL(persist)
+		Z_PARAM_ZVAL_OR_NULL(persist_append)
+	ZEND_PARSE_PARAMETERS_END();
+
+	s = raidkon_ufsr_cs_new_object(return_value, size, mode, uri);
+	ZVAL_COPY(&s->read_range, read_range);
+	if (persist && Z_TYPE_P(persist) != IS_NULL) {
+		ZVAL_COPY(&s->persist, persist);
+	}
+	if (persist_append && Z_TYPE_P(persist_append) != IS_NULL) {
+		ZVAL_COPY(&s->persist_append, persist_append);
+	}
+	if (strchr(ZSTR_VAL(mode), 'a') != NULL) {
+		s->position = s->size;
+	}
+}
+
 PHP_METHOD(raidkon_ufsr_content_stream, of)
 {
 	zend_string *initial, *mode, *uri;
@@ -262,11 +307,24 @@ PHP_METHOD(raidkon_ufsr_content_stream, read)
 		length = s->size - s->position;
 	}
 	if (s->backing_cache) {
-		size_t take = (size_t) length;
-		if (s->position + (int) take > s->size) {
-			take = s->size - s->position;
-		}
+		// Границу берём по длине кэша, а не по s->size: источник мог вернуть
+		// меньше, чем заявлено в size, и чтение по size захватывало байт за
+		// концом строки.
+		size_t avail = ZSTR_LEN(s->backing_cache) - (size_t) s->position;
+		size_t take = (size_t) length < avail ? (size_t) length : avail;
+
 		RETURN_STRINGL(ZSTR_VAL(s->backing_cache) + s->position, take);
+	}
+	// Поток, созданный UfsrFs::open, не имеет ни backing_cache, ни read_range:
+	// содержимое уже лежит в write_buffer. Без этой ветки read() возвращал
+	// пустую строку, и 'a+' после seek(0) не видел записанного.
+	if (s->write_buffer && Z_TYPE(s->read_range) == IS_UNDEF) {
+		size_t avail = ZSTR_LEN(s->write_buffer) - (size_t) s->position;
+		size_t take = (size_t) length < avail ? (size_t) length : avail;
+		const char *from = ZSTR_VAL(s->write_buffer) + s->position;
+
+		s->position += (int) take;
+		RETURN_STRINGL(from, take);
 	}
 	if (Z_TYPE(s->read_range) == IS_UNDEF) {
 		RETURN_EMPTY_STRING();
@@ -304,9 +362,13 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		RETURN_LONG(0);
 	}
 
-	if (Z_TYPE(s->persist) == IS_UNDEF) {
-		RETURN_LONG(0);
-	}
+	// Замыкания persist может не быть в двух случаях:
+	//  - поток из UfsrFs::open: писать надо через owner_fs;
+	//  - поток из ContentStream::of без persist: он живёт только в памяти,
+	//    и запись идёт в write_buffer (persist вызывать не нужно).
+	// Раньше во втором случае write() возвращал 0, и 'r+'/'w+' на
+	// in-memory потоке не записывали ничего.
+	bool in_memory = Z_TYPE(s->persist) == IS_UNDEF && Z_TYPE(s->owner_fs) != IS_OBJECT;
 	if (!s->write_buffer) {
 		/* ZSTR_EMPTY_ALLOC() — интернированная строка: её нельзя освобождать
 		 * ниже через zend_string_release, иначе куча ломается. Именно это
@@ -320,35 +382,55 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 	 * потерял прежнее содержимое: RotatingFileHandlerTest::testReuseCurrentFile
 	 * ждёт 'foo' + 'test', а получал 'test'. persist_append шлёт
 	 * fs.putContent с append=true, и UFSR приклеивает байты к файлу. */
-	if (s->append_mode && Z_TYPE(s->persist_append) != IS_UNDEF) {
+	if (s->append_mode && (Z_TYPE(s->persist_append) != IS_UNDEF || Z_TYPE(s->owner_fs) == IS_OBJECT)) {
 		zval arg, ret;
 
-		{
-			char dbg[200];
-			int dl = snprintf(dbg, sizeof(dbg), "A1 append path bytes=%zu pos=%d size=%d\n",
-				ZSTR_LEN(data), s->position, s->size);
-			if (dl > 0) {
-				(void) write(2, dbg, (size_t) dl);
-			}
-		}
 		ZVAL_STR_COPY(&arg, data);
 		ZVAL_UNDEF(&ret);
-		if (call_user_function(NULL, NULL, &s->persist_append, &ret, 1, &arg) != SUCCESS
-			|| Z_TYPE(ret) == IS_FALSE
-		) {
-			{
-				const char m[] = "A2 append FAILED\n";
-				(void) write(2, m, sizeof(m) - 1);
+		bool appended;
+
+		if (Z_TYPE(s->persist_append) != IS_UNDEF) {
+			appended = call_user_function(NULL, NULL, &s->persist_append, &ret, 1, &arg) == SUCCESS
+				&& Z_TYPE(ret) != IS_FALSE;
+		} else {
+			// Фолбэк: собрать текущее содержимое + новые байты и записать
+			// через fs.putContent. Метода appendContent у C-реализации нет,
+			// а putContent без режима перезаписал бы файл.
+			zval path_arg, merged_arg, put_ret;
+			zend_string *current = s->write_buffer
+				? zend_string_copy(s->write_buffer)
+				: ZSTR_EMPTY_ALLOC();
+			smart_str merged = {0};
+
+			smart_str_appendl(&merged, ZSTR_VAL(current), ZSTR_LEN(current));
+			smart_str_appendl(&merged, ZSTR_VAL(data), ZSTR_LEN(data));
+			smart_str_0(&merged);
+			zend_string_release(current);
+
+			ZVAL_STR_COPY(&path_arg, s->owner_path);
+			ZVAL_STR_COPY(&merged_arg, merged.s ? merged.s : ZSTR_EMPTY_ALLOC());
+			ZVAL_UNDEF(&put_ret);
+			appended = zend_call_method(
+				Z_OBJ(s->owner_fs), NULL, NULL,
+				"putContent", sizeof("putContent") - 1,
+				&put_ret, 2, &path_arg, &merged_arg
+			) != NULL && Z_TYPE(put_ret) != IS_FALSE && Z_TYPE(put_ret) != IS_NULL;
+			zval_ptr_dtor(&path_arg);
+			zval_ptr_dtor(&merged_arg);
+			if (Z_TYPE(put_ret) != IS_UNDEF) {
+				zval_ptr_dtor(&put_ret);
 			}
+			if (s->write_buffer) {
+				zend_string_release(s->write_buffer);
+			}
+			s->write_buffer = merged.s ? merged.s : zend_string_init("", 0, 0);
+		}
+		if (!appended) {
 			zval_ptr_dtor(&arg);
 			if (Z_TYPE(ret) != IS_UNDEF) {
 				zval_ptr_dtor(&ret);
 			}
 			RETURN_LONG(0);
-		}
-		{
-			const char m[] = "A3 append OK\n";
-			(void) write(2, m, sizeof(m) - 1);
 		}
 		zval_ptr_dtor(&arg);
 		zval_ptr_dtor(&ret);
@@ -396,17 +478,38 @@ PHP_METHOD(raidkon_ufsr_content_stream, write)
 		 *
 		 * Именно поэтому падал любой fwrite: guzzle-psr7, flysystem и
 		 * ramsey-uuid в STUB-BIN-SO-TEST умирали на первой записи в поток. */
-		if (call_user_function(NULL, NULL, &s->persist, &ret, 1, &arg) != SUCCESS
-			|| Z_TYPE(ret) == IS_FALSE
-		) {
-			zval_ptr_dtor(&arg);
-			if (Z_TYPE(ret) != IS_UNDEF) {
-				zval_ptr_dtor(&ret);
+		bool persisted = true;
+
+		if (in_memory) {
+			// Буфер уже обновлён выше; сохранять некуда.
+		} else if (Z_TYPE(s->persist) != IS_UNDEF) {
+			persisted = call_user_function(NULL, NULL, &s->persist, &ret, 1, &arg) == SUCCESS
+				&& Z_TYPE(ret) != IS_FALSE;
+		} else {
+			// Фолбэк: fs.putContent(owner_path, data).
+			zval path_arg, data_arg, put_ret;
+
+			ZVAL_STR_COPY(&path_arg, s->owner_path);
+			ZVAL_COPY(&data_arg, &arg);
+			ZVAL_UNDEF(&put_ret);
+			persisted = zend_call_method(
+				Z_OBJ(s->owner_fs), NULL, NULL,
+				"putContent", sizeof("putContent") - 1,
+				&put_ret, 2, &path_arg, &data_arg
+			) != NULL && Z_TYPE(put_ret) != IS_FALSE && Z_TYPE(put_ret) != IS_NULL;
+			zval_ptr_dtor(&path_arg);
+			zval_ptr_dtor(&data_arg);
+			if (Z_TYPE(put_ret) != IS_UNDEF) {
+				zval_ptr_dtor(&put_ret);
 			}
-			RETURN_LONG(0);
 		}
 		zval_ptr_dtor(&arg);
-		zval_ptr_dtor(&ret);
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
+		if (!persisted) {
+			RETURN_LONG(0);
+		}
 	}
 	RETURN_LONG((zend_long) ZSTR_LEN(data));
 }
@@ -465,6 +568,24 @@ PHP_METHOD(raidkon_ufsr_content_stream, seek)
 	if (s->position < 0) {
 		s->position = 0;
 	}
+	// Поток поверх внешнего источника (backing): содержимое подтягивается
+	// здесь, один раз, и дальше read() идёт по backing_cache. Без этого
+	// каждый read дёргал readRange заново, а тест ждёт ровно один вызов
+	// после seek(0).
+	if (!s->backing_cache && Z_TYPE(s->read_range) != IS_UNDEF && s->size > 0) {
+		zval args[2], ret;
+
+		ZVAL_LONG(&args[0], 0);
+		ZVAL_LONG(&args[1], s->size);
+		ZVAL_UNDEF(&ret);
+		call_user_function(NULL, NULL, &s->read_range, &ret, 2, args);
+		if (Z_TYPE(ret) == IS_STRING) {
+			s->backing_cache = zend_string_copy(Z_STR(ret));
+		}
+		if (Z_TYPE(ret) != IS_UNDEF) {
+			zval_ptr_dtor(&ret);
+		}
+	}
 	RETURN_LONG(s->position);
 }
 
@@ -509,7 +630,21 @@ PHP_METHOD(raidkon_ufsr_content_stream, isWritable)
 {
 	raidkon_ufsr_content_stream_object *s = raidkon_ufsr_content_stream_from_obj(Z_OBJ_P(getThis()));
 
-	RETURN_BOOL(Z_TYPE(s->persist) != IS_UNDEF || Z_TYPE(s->persist_append) != IS_UNDEF);
+	if (Z_TYPE(s->persist) != IS_UNDEF || Z_TYPE(s->persist_append) != IS_UNDEF) {
+		RETURN_TRUE;
+	}
+	// Поток из of()/open() живёт в памяти или пишет через owner_fs: замыканий
+	// нет, но писать можно. Раньше проверялись только persist-замыкания, и
+	// isWritable() для 'r+'/'w+' возвращал false.
+	if (!s->mode || s->closed) {
+		RETURN_FALSE;
+	}
+	// 'r' сам по себе только читает: писать можно при '+' или с 'w'/'a'/'x'/'c'.
+	RETURN_BOOL(strchr(ZSTR_VAL(s->mode), '+') != NULL
+		|| strchr(ZSTR_VAL(s->mode), 'w') != NULL
+		|| strchr(ZSTR_VAL(s->mode), 'a') != NULL
+		|| strchr(ZSTR_VAL(s->mode), 'x') != NULL
+		|| strchr(ZSTR_VAL(s->mode), 'c') != NULL);
 }
 
 PHP_METHOD(raidkon_ufsr_content_stream, isSeekable)
@@ -838,6 +973,7 @@ PHP_METHOD(raidkon_ufsr_content_stream, getStat)
 static const zend_function_entry raidkon_ufsr_content_stream_methods[] = {
 	ZEND_ME(raidkon_ufsr_content_stream, readOnly, arginfo_raidkon_ufsr_cs_readOnly, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, readWrite, arginfo_raidkon_ufsr_cs_readWrite, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
+	ZEND_ME(raidkon_ufsr_content_stream, backing, arginfo_raidkon_ufsr_cs_backing, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, of, arginfo_raidkon_ufsr_cs_of, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, isReadOnlyMode, arginfo_raidkon_ufsr_cs_isReadOnlyMode, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(raidkon_ufsr_content_stream, modeTruncatesOnOpen, arginfo_raidkon_ufsr_cs_modeTruncatesOnOpen, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)

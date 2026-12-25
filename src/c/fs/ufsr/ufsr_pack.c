@@ -961,7 +961,20 @@ bool raidkon_ufsr_image_packer_pack(
 			zend_string_release(r);
 			buckets[b].record_offset = record_offsets[b];
 		}
-		smart_str_0(&bucket_blob);
+		// smart_str_0 разыменовывает buf->s: при пустом индексе
+		// (index_path_count == 0) ни index_header, ни bucket_blob не
+		// заполнялись, и вызов падал с SIGSEGV (addr=0x10) — это
+		// initRegistryFiles на пустом дереве.
+		if (bucket_blob.s) {
+			smart_str_0(&bucket_blob);
+		} else {
+			smart_str_appendl(&bucket_blob, "", 0);
+			smart_str_0(&bucket_blob);
+		}
+		if (!index_header.s) {
+			smart_str_appendl(&index_header, "", 0);
+			smart_str_0(&index_header);
+		}
 		if (!raidkon_ufsr_buckets_write_chain_sequential(
 			img, out_clusters, RAIDKON_UFSR_PAGE_TYPE_FILE, cluster_type,
 			index_page_offset, ZSTR_VAL(index_header.s), ZSTR_LEN(index_header.s),

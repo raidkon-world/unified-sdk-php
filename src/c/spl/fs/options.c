@@ -97,10 +97,14 @@ static const zend_function_entry raidkon_fs_iterator_option_methods[] = {
 
 /* --- DirOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_dir_option_construct, 0, 0, 3)
-	ZEND_ARG_TYPE_INFO(0, permissions, IS_LONG, 0)
-	ZEND_ARG_TYPE_INFO(0, recursive, _IS_BOOL, 0)
-	ZEND_ARG_OBJ_INFO(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1)
+// Значения по умолчанию обязательны в arginfo: без них PHP отвечает
+// «Argument #N must be passed explicitly, because the default value is not
+// known» на именованные аргументы — `new DirOption(recursive: true)` падал,
+// хотя C-код принимает 0 параметров и подставляет 0777/false сам.
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_dir_option_construct, 0, 0, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, permissions, IS_LONG, 0, "0777")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, recursive, _IS_BOOL, 0, "false")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1, "null")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(DirOption, __construct)
@@ -154,11 +158,11 @@ static const zend_function_entry raidkon_fs_dir_option_methods[] = {
 
 /* --- ReadOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_read_option_construct, 0, 0, 4)
-	ZEND_ARG_TYPE_INFO(0, useIncludePath, _IS_BOOL, 0)
-	ZEND_ARG_OBJ_INFO(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1)
-	ZEND_ARG_TYPE_INFO(0, offset, IS_LONG, 0)
-	ZEND_ARG_TYPE_INFO(0, length, IS_LONG, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_read_option_construct, 0, 0, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, useIncludePath, _IS_BOOL, 0, "false")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1, "null")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, offset, IS_LONG, 0, "0")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, length, IS_LONG, 1, "null")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(ReadOption, __construct)
@@ -225,9 +229,9 @@ static const zend_function_entry raidkon_fs_read_option_methods[] = {
 
 /* --- OpenOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_open_option_construct, 0, 0, 2)
-	ZEND_ARG_TYPE_INFO(0, useIncludePath, _IS_BOOL, 0)
-	ZEND_ARG_OBJ_INFO(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_open_option_construct, 0, 0, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, useIncludePath, _IS_BOOL, 0, "false")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1, "null")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(OpenOption, __construct)
@@ -271,8 +275,8 @@ static const zend_function_entry raidkon_fs_open_option_methods[] = {
 
 /* --- HashOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_hash_option_construct, 0, 0, 1)
-	ZEND_ARG_TYPE_INFO(0, binary, _IS_BOOL, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_hash_option_construct, 0, 0, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, binary, _IS_BOOL, 0, "false")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(HashOption, __construct)
@@ -300,13 +304,13 @@ static const zend_function_entry raidkon_fs_hash_option_methods[] = {
 
 /* --- WriteOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_write_option_construct, 0, 0, 6)
-	ZEND_ARG_OBJ_INFO(0, mode, raidkon\\unified\\fs\\interfaces\\WriteMode, 0)
-	ZEND_ARG_OBJ_INFO(0, conflict, raidkon\\unified\\fs\\interfaces\\WriteConflictPolicy, 0)
-	ZEND_ARG_OBJ_INFO(0, createParents, raidkon\\unified\\fs\\interfaces\\CreateParentsPolicy, 0)
-	ZEND_ARG_OBJ_INFO(0, atomic, raidkon\\unified\\fs\\interfaces\\AtomicWriteStrategy, 0)
-	ZEND_ARG_TYPE_INFO(0, lock, _IS_BOOL, 0)
-	ZEND_ARG_OBJ_INFO(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_write_option_construct, 0, 0, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, mode, raidkon\\unified\\fs\\interfaces\\WriteMode, 1, "null")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, conflict, raidkon\\unified\\fs\\interfaces\\WriteConflictPolicy, 1, "null")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, createParents, raidkon\\unified\\fs\\interfaces\\CreateParentsPolicy, 1, "null")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, atomic, raidkon\\unified\\fs\\interfaces\\AtomicWriteStrategy, 1, "null")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, lock, _IS_BOOL, 0, "false")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, context, raidkon\\unified\\stream\\interfaces\\StreamInterface, 1, "null")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(WriteOption, __construct)
@@ -402,18 +406,18 @@ static const zend_function_entry raidkon_fs_write_option_methods[] = {
 
 /* --- FinderOption --- */
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_finder_option_construct, 0, 0, 11)
-	ZEND_ARG_TYPE_INFO(0, markDirectories, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, sortResults, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, matchLiteralWhenNoWildcards, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, noBackslashEscape, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, onlyDirectories, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, stopOnReadError, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, expandBraces, _IS_BOOL, 0)
-	ZEND_ARG_OBJ_INFO(0, root, raidkon\\unified\\fs\\interfaces\\PathInterface, 1)
-	ZEND_ARG_OBJ_INFO(0, base, raidkon\\unified\\fs\\interfaces\\PathInterface, 1)
-	ZEND_ARG_OBJ_INFO(0, readMode, raidkon\\unified\\fs\\interfaces\\PathMode, 0)
-	ZEND_ARG_TYPE_INFO(0, skipDotDirs, _IS_BOOL, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_raidkon_fs_finder_option_construct, 0, 0, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, markDirectories, _IS_BOOL, 0, "false")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, sortResults, _IS_BOOL, 0, "true")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, matchLiteralWhenNoWildcards, _IS_BOOL, 0, "true")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, noBackslashEscape, _IS_BOOL, 0, "false")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, onlyDirectories, _IS_BOOL, 0, "false")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, stopOnReadError, _IS_BOOL, 0, "false")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, expandBraces, _IS_BOOL, 0, "false")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, root, raidkon\\unified\\fs\\interfaces\\PathInterface, 1, "null")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, base, raidkon\\unified\\fs\\interfaces\\PathInterface, 1, "null")
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, readMode, raidkon\\unified\\fs\\interfaces\\PathMode, 1, "null")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, skipDotDirs, _IS_BOOL, 0, "false")
 ZEND_END_ARG_INFO()
 
 PHP_METHOD(FinderOption, __construct)
